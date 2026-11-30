@@ -46,10 +46,10 @@ export const requestSchema = z.strictObject({
   notes: selectedNotesSchema,
   prompt: z.enum(["concise", "grounded"]),
   operation: operationSchema.optional(),
-  provider: z.enum(["chatgpt", "local-codex"]).optional(),
+  provider: z.enum(["openai-api", "chatgpt", "local-codex"]).optional(),
   connectionId: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   model: z.string().min(1).max(200).optional(),
-}).refine((value) => value.provider !== "chatgpt" || (!!value.connectionId && !!value.model), "Choose a connected ChatGPT account and model.");
+}).refine((value) => value.provider !== "openai-api" || value.notes.reduce((total, note) => total + note.text.length, 0) <= 12000, "Select no more than 12,000 characters of notes for CoCanvas AI.").refine((value) => value.provider !== "chatgpt" || (!!value.connectionId && !!value.model), "Choose a connected ChatGPT account and model.");
 
 export function validateResult(input: unknown, notes: unknown) {
   return Effect.try({

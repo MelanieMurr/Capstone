@@ -25,7 +25,7 @@ export default function BoardAIPanel({ board, savedBoardId, onConfirmResult, edi
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [provider, setProvider] = useState<"chatgpt" | "local-codex">("chatgpt");
+  const [provider, setProvider] = useState<"openai-api" | "chatgpt" | "local-codex">("openai-api");
   const [connection, setConnection] = useState<ChatGPTSelection | null>(null);
   const inFlight = useRef(false);
   const generation = useRef(0);
@@ -35,10 +35,10 @@ export default function BoardAIPanel({ board, savedBoardId, onConfirmResult, edi
   const selectedCount = notes.filter((note) => selectedIds.includes(note.id)).length;
   function clearPreview() { setPreview(null); setMessage(""); setFailed(false); }
   async function submit() {
-    if (inFlight.current || editingDisabled) return;
+    if (inFlight.current || editingDisabled || (provider === "openai-api" && !savedBoardId)) return;
     const attempt = ++generation.current;
     inFlight.current = true; setBusy(true); clearPreview();
-    setMessage(provider === "chatgpt" ? "Sending your selected notes using your ChatGPT plan…" : "Sending your selected notes to local Codex…");
+    setMessage(provider === "openai-api" ? "Analyzing your selected notes…" : provider === "chatgpt" ? "Sending your selected notes using your ChatGPT plan…" : "Sending your selected notes to local Codex…");
     const chosen = operation;
     try {
       await Effect.runPromise(Effect.match(requestBoardAI(board, selectedIds, chosen, savedBoardId, { provider, ...(provider === "chatgpt" && connection ? connection : {}) }), {
@@ -61,22 +61,18 @@ export default function BoardAIPanel({ board, savedBoardId, onConfirmResult, edi
       }));
     } finally { inFlight.current = false; }
   }
-  if (process.env.NODE_ENV === "production") return <section className="panel-content">
-    <span className="eyebrow">YOUR BOARD ASSISTANT</span><h2>AI isn’t available on this website yet</h2>
-    <p>ChatGPT connections and AI requests are not currently available here. You can still create, edit, and share boards.</p>
-    <p>To use AI now, run CoCanvas on your own computer, sign in, and connect ChatGPT from Assistant.</p>
-  </section>;
   return <section className="panel-content">
     <span className="eyebrow">YOUR BOARD ASSISTANT</span><h2>Explore your notes</h2>
     <p>Choose sticky notes and an operation. Results are previews until you confirm.</p>
     <label className="field">AI provider<select aria-label="AI provider" disabled={busy} value={provider} onChange={(event) => {
-      Effect.runSync(Effect.match(Effect.try({ try: () => event.target.value === "chatgpt" ? "chatgpt" as const : event.target.value === "local-codex" ? "local-codex" as const : (() => { throw new Error("Invalid provider."); })(), catch: () => new Error("Choose a valid AI provider.") }), {
+      Effect.runSync(Effect.match(Effect.try({ try: () => event.target.value === "openai-api" ? "openai-api" as const : event.target.value === "chatgpt" ? "chatgpt" as const : event.target.value === "local-codex" ? "local-codex" as const : (() => { throw new Error("Invalid provider."); })(), catch: () => new Error("Choose a valid AI provider.") }), {
         onSuccess: (value) => { setProvider(value); clearPreview(); }, onFailure: (error) => { setFailed(true); setMessage(error.message); },
       }));
-    }}><option value="chatgpt">ChatGPT subscription</option><option value="local-codex">Local Codex CLI</option></select></label>
-    {provider === "chatgpt" ? <ChatGPTConnectionPanel onChange={setConnection} disabled={busy} /> : <p>Uses the Codex CLI account signed in on this computer. This is an explicit provider choice; requests never fall back to API-key billing.</p>}
+    }}><option value="openai-api">CoCanvas AI</option>{process.env.NODE_ENV !== "production" && <><option value="chatgpt">ChatGPT subscription (local)</option><option value="local-codex">Local Codex CLI</option></>}</select></label>
+    {provider === "openai-api" ? <p>CoCanvas provides this assistant using OpenAI. Only your selected notes are sent for analysis when you run a request. No OpenAI account is required. Limits: 4 requests per minute and 20 per day per user; 100 per day and 10 per minute across CoCanvas. Daily limits reset at midnight UTC.</p> : provider === "chatgpt" ? <ChatGPTConnectionPanel onChange={setConnection} disabled={busy} /> : <p>Uses the Codex CLI account signed in on this computer. This is an explicit provider choice; requests never fall back to API-key billing.</p>}
     {editingDisabled && <p>Board editing is paused. You can connect ChatGPT now; AI generation and insertion become available when you have an active editor connection.</p>}
-    <fieldset disabled={busy || editingDisabled}>
+    {provider === "openai-api" && !savedBoardId && <p>Open a saved board to use CoCanvas AI.</p>}
+    <fieldset disabled={busy || editingDisabled || (provider === "openai-api" && !savedBoardId)}>
       <legend>Select sticky notes</legend>
       {!notes.length && <p>Add a sticky note to get started.</p>}
       {notes.map((note) => <label key={note.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 12, overflowWrap: "anywhere" }}>
@@ -84,14 +80,14 @@ export default function BoardAIPanel({ board, savedBoardId, onConfirmResult, edi
           setSelectedIds((ids) => ids.includes(note.id) ? ids.filter((id) => id !== note.id) : [...ids, note.id]); clearPreview();
         }} /><span>{note.text.trim() || "Empty note"}</span>
       </label>)}
-      <p>{selectedCount} selected · Maximum 20 notes</p>
+      <p>{selectedCount} selected · Maximum 20 notes / 12,000 characters for CoCanvas AI</p>
       <button type="button" className="button" onClick={() => { setSelectedIds([]); clearPreview(); }}>Clear selection</button>
       <label className="field">AI operation<select value={operation} onChange={(event) => {
         Effect.runSync(Effect.match(Effect.try({ try: () => operationSchema.parse(event.target.value), catch: () => new Error("Choose a valid operation.") }), {
           onSuccess: (value) => { setOperation(value); clearPreview(); }, onFailure: (error) => { setFailed(true); setMessage(error.message); },
         }));
       }}><option value="categorize">Categorize notes</option><option value="summary">Generate summary</option><option value="action-items">Generate action items</option></select></label>
-      <button type="button" className="button primary" disabled={provider === "chatgpt" && !connection} onClick={submit}>{busy ? "Working…" : "Run AI request"}</button>
+      <button type="button" className="button primary" disabled={!selectedCount || (provider === "chatgpt" && !connection)} onClick={submit}>{busy ? "Working…" : "Run AI request"}</button>
     </fieldset>
     {message && <p role={failed ? "alert" : "status"}>{message}</p>}
     {preview && <section aria-label="AI response"><h3>Review {labels[preview.operation]}</h3>

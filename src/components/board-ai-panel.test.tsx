@@ -7,12 +7,14 @@ import { initialBoard } from "../lib/board/frontend";
 afterEach(() => vi.unstubAllEnvs());
 const render = () => renderToStaticMarkup(createElement(BoardAIPanel, { board: initialBoard, onConfirmResult: () => Effect.void }));
 describe("public deployment AI availability", () => {
-  it("explains local-only AI and offers no failing generation action in production", () => {
+  it("offers the billed board assistant without exposing local providers in production", () => {
     vi.stubEnv("NODE_ENV", "production");
     const output = render();
-    expect(output).toContain("AI isn’t available on this website yet");
-    expect(output).not.toContain("Run AI request");
-    expect(output).not.toContain('type="checkbox"');
+    expect(output).toContain("CoCanvas AI");
+    expect(output).toContain("Run AI request");
+    expect(output).not.toContain("Continue with ChatGPT");
+    expect(output).not.toContain("Local Codex CLI");
+    expect(output).toContain('type="checkbox"');
   });
   it("retains selected-note AI in development", () => {
     vi.stubEnv("NODE_ENV", "development");

@@ -1,5 +1,14 @@
 # Deployment preparation
 
+November 30: the owner authorized API-funded public AI, superseding the earlier
+local-only AI scope below. Deployment `dpl_5mwr9g1VwwRP8EGGrbdQ8NpMUPcB` was
+promoted to https://cocanvas-chi.vercel.app with server-only OpenAI credentials,
+the configured gpt-5.4-mini model and shared database request limits. The quota
+migration was applied and verified. All 237 unit/route/protocol tests, the local
+SQL concurrency/permissions check, three synthetic live API checks and the
+production build passed. Public unsigned AI requests return 401. See
+[the API provider guide](openai-api.md) for limits and operational configuration.
+
 November 22 security redeploy: Next.js is pinned to 16.4.6; npm audit reports
 zero vulnerabilities. All 228 unit/protocol tests and the production build passed.
 Deployment `dpl_2WDQ8CQxRt4Se7zGLF3pUZx2fXhA` was promoted to

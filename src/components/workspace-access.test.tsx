@@ -20,8 +20,9 @@ describe("paused board controls", () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
       const html = renderToStaticMarkup(<BoardAIPanel board={initialBoard} onConfirmResult={() => Effect.void} />);
-      expect(html).toContain("AI isn’t available on this website yet");
-      expect(html).not.toContain("Run AI request");
+      expect(html).toContain("CoCanvas AI");
+      expect(html).toContain("Run AI request");
+      expect(html).not.toContain("Continue with ChatGPT");
     } finally { vi.unstubAllEnvs(); }
   });
   it("keeps inspector navigation outside the disabled editing fieldset", () => {
@@ -32,11 +33,11 @@ describe("paused board controls", () => {
     expect(html).toContain('aria-label="Sticky note"');
     expect(html).toMatch(/disabled="" aria-label="Sticky note"/);
   });
-  it("keeps ChatGPT connection controls available while generation and insertion are paused", () => {
+  it("keeps provider settings available while generation and insertion are paused", () => {
     vi.stubEnv("NODE_ENV", "development");
     try {
       const html = renderToStaticMarkup(createElement(BoardAIPanel, { board: initialBoard, editingDisabled: true, onConfirmResult: () => Effect.void }));
-      const connection = html.indexOf("Continue with ChatGPT");
+      const connection = html.indexOf("AI provider");
       const noteControls = html.indexOf('<fieldset disabled=""><legend>Select sticky notes');
       expect(connection).toBeGreaterThan(0); expect(noteControls).toBeGreaterThan(connection);
       expect(html).toContain("You can connect ChatGPT now");

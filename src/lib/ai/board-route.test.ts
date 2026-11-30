@@ -4,11 +4,13 @@ import { initialBoard } from "../board/frontend";
 import { AppError } from "../foundation/contracts";
 import { getBoard } from "../foundation/services";
 import { supabaseServer } from "../supabase/server";
+import { apiConfiguration, evaluateWithOpenAI, reserveAPIRequest } from "./openai-api";
 import { handleLocalAI } from "./local-route";
 import { POST } from "../../app/api/boards/[id]/ai/route";
 vi.mock("../foundation/services", () => ({ getBoard: vi.fn() }));
 vi.mock("../supabase/server", () => ({ supabaseServer: vi.fn() }));
 vi.mock("./local-route", () => ({ handleLocalAI: vi.fn() }));
+vi.mock("./openai-api", async (original) => ({ ...(await original<typeof import("./openai-api")>()), apiConfiguration: vi.fn(), evaluateWithOpenAI: vi.fn(), reserveAPIRequest: vi.fn() }));
 const lookup = vi.mocked(getBoard), provider = vi.mocked(handleLocalAI);
 const note = initialBoard.objects.find((object) => object.type === "sticky-note")!;
 const context = { params: Promise.resolve({ id: initialBoard.boardId }) };
@@ -55,4 +57,15 @@ describe("saved-board AI integration boundary", () => {
     const input = request(); input.headers.set("Origin", "https://example.com");
     expect((await POST(input, context)).status).toBe(403); expect(lookup).not.toHaveBeenCalled();
   });
+  it("runs paid requests only after authorization and the shared quota reservation", async () => {
+    vi.mocked(apiConfiguration).mockReturnValue(Effect.succeed({key:"test",model:"test"}));
+    vi.mocked(reserveAPIRequest).mockReturnValue(Effect.void);
+    vi.mocked(evaluateWithOpenAI).mockReturnValue(Effect.succeed({result:{} as never,model:"test",source:"openai-api"}));
+    expect((await POST(request(undefined,{provider:"openai-api"}),context)).status).toBe(200);
+    expect(reserveAPIRequest).toHaveBeenCalledTimes(1);expect(evaluateWithOpenAI).toHaveBeenCalledTimes(1);expect(provider).not.toHaveBeenCalled();
+    vi.mocked(evaluateWithOpenAI).mockClear();
+    vi.mocked(reserveAPIRequest).mockReturnValue(Effect.fail(new AppError("Limit reached",429)));
+    expect((await POST(request(undefined,{provider:"openai-api"}),context)).status).toBe(429);expect(evaluateWithOpenAI).not.toHaveBeenCalled();
+  });
+
 });
