@@ -27,4 +27,4 @@ export async function proxy(request: NextRequest) {
     return response;
   }, catch: () => new Error("Authentication is temporarily unavailable.") }), { onSuccess: (value) => value, onFailure: (error) => NextResponse.json({ error: error.message }, { status: 503 }) }));
 }
-export const config = { matcher: ["/dashboard/:path*", "/boards/:path*", "/api/boards/:path*"] };
+export const config = { matcher: ["/dashboard/:path*", "/boards/:path*", "/api/boards/:path*", "/api/preferences"] };

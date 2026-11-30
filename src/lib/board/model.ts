@@ -1,3 +1,5 @@
+import { highlightsSchema } from "./highlight-model.ts";
+import { shapeAnchor, shapeTypes } from "./shapes.ts";
 import { z } from "zod";
 
 const finite = z.number().finite();
@@ -18,20 +20,23 @@ export const stickyNoteSchema = z.strictObject({
   ...base,
   type: z.literal("sticky-note"),
   text: z.string().max(10_000).default(""),
+  highlights: highlightsSchema.optional(),
   backgroundColor: color.default("#fff59d"),
 });
 export const textSchema = z.strictObject({
   ...base,
   type: z.literal("text"),
   content: z.string().max(10_000).default(""),
+  highlights: highlightsSchema.optional(),
   fontSize: finite.min(8).max(256).default(24),
   textColor: color.default("#222222"),
 });
 export const shapeSchema = z.strictObject({
   ...base,
   type: z.literal("shape"),
-  shapeType: z.enum(["rectangle", "ellipse"]).default("rectangle"),
+  shapeType: z.enum(shapeTypes).default("rectangle"),
   text: z.string().max(10_000).default(""),
+  highlights: highlightsSchema.optional(),
   fontSize: finite.min(8).max(256).default(20),
   textColor: color.default("#222222"),
   fill: color.default("#ffffff"),
@@ -107,8 +112,9 @@ export function resolveEndpoint(endpoint: ConnectorEndpoint, objects: readonly B
   const target = objects.find((object) => object.id === endpoint.objectId && object.type !== "connector");
   if (!target) return null; // Concurrent deletion: hide the dangling connector.
   const radians = target.rotation * Math.PI / 180;
-  const dx = endpoint.anchorX * target.width;
-  const dy = endpoint.anchorY * target.height;
+  const anchor = target.type === "shape" ? shapeAnchor(target,endpoint.anchorX,endpoint.anchorY) : { x:endpoint.anchorX*target.width,y:endpoint.anchorY*target.height };
+  const dx = anchor.x;
+  const dy = anchor.y;
   return {
     x: target.x + dx * Math.cos(radians) - dy * Math.sin(radians),
     y: target.y + dx * Math.sin(radians) + dy * Math.cos(radians),

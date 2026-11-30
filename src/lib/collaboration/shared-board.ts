@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import * as Y from "yjs";
 import { z } from "zod";
+import { highlightSchema } from "../board/highlight-model.ts";
 import { boardDocumentSchema, boardObjectSchema } from "../board/model.ts";
 import type { BoardDocument, BoardObject } from "../board/model.ts";
 
@@ -8,6 +9,7 @@ export const changeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("create"), object: boardObjectSchema }),
   z.strictObject({ kind: z.literal("patch"), id: z.uuid(), patch: z.record(z.string(), z.unknown()) }),
   z.strictObject({ kind: z.literal("delete"), id: z.uuid() }),
+  z.strictObject({kind:z.literal("highlight"),id:z.uuid(),highlightId:z.uuid(),value:highlightSchema.nullable()}),
 ]);
 export type Change = z.infer<typeof changeSchema>;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -21,7 +23,11 @@ function clean(boardId: string, objects: BoardObject[]): BoardDocument {
 function rawObjects(doc: Y.Doc): BoardObject[] {
   return [...doc.getMap<Y.Map<unknown>>("objects")].map(([id, map]) => {
     if (!(map instanceof Y.Map) || map.get("id") !== id) throw new Error("Invalid shared object.");
-    return boardObjectSchema.parse(map.toJSON());
+    const raw=map.toJSON();
+    const highlights=[...map.entries()].filter(([key])=>key.startsWith("highlight:")).map(([key,value])=>{const h=highlightSchema.parse(value);if(key!==`highlight:${h.id}`)throw new Error("Invalid highlight identity.");return h;});
+    for(const key of Object.keys(raw))if(key.startsWith("highlight:"))delete raw[key];
+    if(highlights.length)raw.highlights=highlights.sort((a,b)=>a.id.localeCompare(b.id));
+    return boardObjectSchema.parse(raw);
   }).sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id));
 }
 export const readBoard = (doc: Y.Doc, boardId: string) => safe(() => clean(boardId, rawObjects(doc)));
@@ -39,7 +45,13 @@ export const changesBetween = (before: BoardDocument, after: BoardDocument) => s
     const previous = old.get(object.id);
     if (!previous) { changes.push({ kind: "create", object }); continue; }
     if (previous.type !== object.type) throw new Error("Object types are immutable.");
-    const patch = Object.fromEntries(Object.entries(object).filter(([key, value]) => key !== "id" && key !== "type" && !same(value, previous[key as keyof BoardObject])));
+    if("highlights" in object || "highlights" in previous){
+      const before=new Map(("highlights" in previous?previous.highlights??[]:[]).map(h=>[h.id,h]));
+      const after=new Map(("highlights" in object?object.highlights??[]:[]).map(h=>[h.id,h]));
+      for(const id of before.keys())if(!after.has(id))changes.push({kind:"highlight",id:object.id,highlightId:id,value:null});
+      for(const [id,h] of after)if(!same(before.get(id),h))changes.push({kind:"highlight",id:object.id,highlightId:id,value:h});
+    }
+    const patch = Object.fromEntries(Object.entries(object).filter(([key, value]) => key !== "id" && key !== "type" && key !== "highlights" && !same(value, previous[key as keyof BoardObject])));
     if (Object.keys(patch).length) changes.push({ kind: "patch", id: object.id, patch });
   }
   return changes;
@@ -54,7 +66,16 @@ export const projectChanges = (board: BoardDocument, input: Change[]) => safe(()
     else if (change.kind === "create") {
       if (objects.has(change.object.id)) throw new Error("Duplicate object ID.");
       objects.set(change.object.id, change.object);
+    } else if(change.kind==="highlight") {
+      const previous=objects.get(change.id);
+      if(!previous)continue;
+      if(!("text" in previous||"content" in previous))throw new Error("This object cannot be highlighted.");
+      if(change.value&&change.value.id!==change.highlightId)throw new Error("Invalid highlight identity.");
+      const highlights=(previous.highlights??[]).filter(h=>h.id!==change.highlightId);
+      if(change.value)highlights.push(change.value);
+      objects.set(change.id,boardObjectSchema.parse({...previous,highlights:highlights.sort((a,b)=>a.id.localeCompare(b.id))}));
     } else {
+      if ("highlights" in change.patch)throw new Error("Use range operations for highlights.");
       if ("id" in change.patch || "type" in change.patch) throw new Error("Immutable identity.");
       const previous = objects.get(change.id);
       // A late edit must not resurrect an object another user deleted.
@@ -77,7 +98,12 @@ export const writeBoard = (doc: Y.Doc, next: BoardDocument, origin: unknown) => 
     for (const object of next.objects) {
       let map = objects.get(object.id);
       if (!map) { map = new Y.Map<unknown>(); objects.set(object.id, map); }
-      for (const [key, value] of Object.entries(object)) if (!same(map.get(key), value)) map.set(key, value);
+      const highlights="highlights" in object?object.highlights??[]:[];
+      const keys=new Set(highlights.map(h=>`highlight:${h.id}`));
+      for(const key of map.keys())if(key.startsWith("highlight:")&&!keys.has(key))map.delete(key);
+      // Highlight entries have independent Y.Map keys so remote ranges survive undo.
+      for(const h of highlights)if(!same(map.get(`highlight:${h.id}`),h))map.set(`highlight:${h.id}`,h);
+      for (const [key, value] of Object.entries(object)) if(key!=="highlights" && !same(map.get(key), value)) map.set(key, value);
     }
   }, origin);
 });

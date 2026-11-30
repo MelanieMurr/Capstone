@@ -58,3 +58,46 @@
 .comment-history .comment-list { margin:0; }
 .comment-popover nav { display:flex; gap:6px; flex-shrink:0; padding-top:8px; }
 .comment-popover nav .button { padding:7px; font-size:10px; }
+
+/* Personal workspace tokens; object colors remain shared content. */
+.workspace { --canvas-bg:#f8faf6; --surface:#ffffff; --input:#fafcf9; --selection:#28785f; --ink:#293e36; --muted:#66796e; --line:#dfe6df; --paper:#fafbf8; }
+.workspace[data-theme=dark] { --canvas-bg:#17251f; --surface:#202f29; --input:#18251f; --selection:#87e6bb; --ink:#edf7f0; --muted:#b4c7bb; --line:#43594b; --paper:#17251f; color-scheme:dark; }
+@media(prefers-color-scheme:dark){ .workspace[data-theme=system] { --canvas-bg:#17251f; --surface:#202f29; --input:#18251f; --selection:#87e6bb; --ink:#edf7f0; --muted:#b4c7bb; --line:#43594b; --paper:#17251f; color-scheme:dark; } }
+.workspace { color:var(--ink); }
+.workspace :is(.topbar,.sidebar,.inspector,.toolbar,.zoom-controls,.statusbar,.modal,.comment-popover,.sticker-picker,.button,.note-comment-badge,.sticker-grid button) { background:var(--surface); color:var(--ink); border-color:var(--line); }
+.workspace :is(input,textarea,select) { background:var(--input); color:var(--ink); border-color:var(--line); }
+.workspace :is(.primary) { background:#28785f; color:#fff; border-color:#28785f; }
+.workspace :is(.panel-content p,.local-status,.statusbar,.field,.object-row,.sidebar-bottom p,.board-title>span,.comment-list small,.appearance-controls p,.appearance-controls small) { color:var(--muted); }
+.workspace :is(.tool.active,.nav-item.active,.object-row.chosen) { background:var(--input); color:var(--selection); }
+.workspace :is(.panel-tabs button.active,.text-button) { color:var(--selection); }
+.workspace :is(button,input,textarea,select,[tabindex]):focus-visible { outline-color:var(--selection); }
+.workspace .canvas-object.selected { outline-color:var(--selection); }
+.workspace .collaborator-cursor svg { filter:drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #fff); }
+.appearance-controls { margin:10px 14px; font-size:11px; }
+.appearance-controls summary { cursor:pointer; padding:7px 0; }
+.appearance-controls p { font-size:10px; }
+.sidebar>.appearance-controls { display:none; }
+.shape-picker { position:absolute; z-index:7; left:12px; bottom:84px; width:220px; padding:14px; background:var(--surface); border:1px solid var(--line); border-radius:10px; }
+.canvas-world .canvas-object.shape { pointer-events:none; }
+.shape-hit { position:absolute; inset:0; pointer-events:auto; }
+.canvas-object.shape .handle { pointer-events:auto; }
+.canvas-minimap { position:absolute; right:12px; top:52px; z-index:5; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:9px; padding:6px; width:206px; touch-action:none; }
+.canvas-minimap>div { display:flex; gap:4px; }
+.canvas-minimap .button { padding:5px; font-size:10px; }
+.canvas-minimap svg { display:block; width:192px; height:128px; margin:5px 0; background:var(--paper); cursor:crosshair; }
+.minimap-viewport { fill:#46a17b33; stroke:var(--selection); stroke-width:2; vector-effect:non-scaling-stroke; }
+.canvas-minimap small { font-size:9px; }
+@media(max-width:600px){.canvas-minimap{width:156px;top:46px}.canvas-minimap svg{width:142px;height:92px}.canvas-minimap small{display:none}}
+.board-text { position:absolute; overflow:hidden; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:none; user-select:none; font-weight:500; }
+.board-text.shape-label { display:flex; align-items:center; justify-content:center; text-align:center; }
+.board-text mark { padding:0; border-radius:2px; }
+.highlight-controls p { font-size:10px; }
+.highlight-controls [role=group] { display:flex; flex-wrap:wrap; gap:5px; }
+.highlight-controls .button { padding:6px 9px; }
+.workspace :is(.workspace-label,.eyebrow,.section-title,.quiet-note,.tool small,.panel-tabs button,.sticker-grid small,.modal p,.board-sharing>p) { color:var(--muted); }
+.workspace .canvas-hint { background:var(--surface); color:var(--ink); padding:5px 9px; border-radius:5px; }
+.workspace .canvas-breadcrumb { background:var(--surface); color:var(--muted); padding:5px 8px; border-radius:5px; }
+.workspace .canvas-breadcrumb strong { color:var(--ink); }
+/* System-following free text gets the right contrast before hydration as well. */
+.workspace .board-text[data-auto-text] { color:var(--object-ink-light) !important; }
+@media(prefers-color-scheme:dark){.workspace .board-text[data-auto-text]{color:var(--object-ink-dark) !important;}}

@@ -1,5 +1,10 @@
 "use client";
 
+import { shapeTypes, shapeNames, shapeClip } from "../lib/board/shapes";
+import type { ShapeType } from "../lib/board/shapes";
+import AppearanceControls, { useAppearance } from "./appearance-controls";
+import type { Appearance } from "../lib/appearance/model";
+import { readableColor } from "../lib/appearance/model";
 import dynamic from "next/dynamic";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, PointerEvent as ReactPointerEvent } from "react";
@@ -14,6 +19,10 @@ import { cursorToBoard } from "../lib/collaboration/presence";
 import { panTo, wheelViewport, zoomAt } from "../lib/board/viewport";
 import type { Point } from "../lib/board/viewport";
 import { deleteSelection, encodeSelection, isCanvasClipboard, moveSelection, pasteSelection, selectInRect } from "../lib/board/interaction";
+import ObjectText from "./object-text";
+import { changeHighlight } from "../lib/board/highlights";
+import { highlightColors } from "../lib/board/highlight-model";
+import CanvasMinimap from "./canvas-minimap";
 import CommentPopover from "./comment-popover";
 import NoteComments, { useNoteComments } from "./note-comments";
 import BoardAIPanel from "./board-ai-panel";
@@ -37,7 +46,8 @@ const tools: { id: Tool; icon: string; name: string; key: string }[] = [
 ];
 const colors = ["#fff0b5", "#d9ede5", "#eadff3", "#f7d6c7", "#d5e7f5", "#ffffff"];
 
-export default function Workspace({ initialDocument, identity, onDocumentChange, readOnly = false, remoteStatus, live, sharePanel, account }: {
+export default function Workspace({ initialDocument, identity, onDocumentChange, readOnly = false, remoteStatus, live, sharePanel, account, appearance }: {
+  appearance?: Appearance | undefined;
   account?: { displayName: string; email: string } | undefined;
   initialDocument?: BoardDocument;
   identity?: { id: string; title: string };
@@ -47,6 +57,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
   live?: LiveBoard;
   sharePanel?: ReactNode;
 } = {}) {
+  const appearanceModel = useAppearance(appearance);
   const [board, setBoard] = useState<BoardDocument>(initialDocument ?? initialBoard);
   const [ready, setReady] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -68,6 +79,8 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
   const [commentNoteId, setCommentNoteId] = useState<string | null>(null);
   const [dialog, setDialog] = useState(false);
   const [search, setSearch] = useState("");
+  const [textRange,setTextRange] = useState<{id:string;start:number;end:number;source:string}|null>(null);
+  const [shapeType,setShapeType] = useState<ShapeType>("rectangle");
   const [stickerId, setStickerId] = useState("celebrate");
   const [stickerSearch, setStickerSearch] = useState("");
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
@@ -211,7 +224,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
   function add(type: "sticky-note" | "text" | "shape" | "sticker", x: number, y: number) {
     if (readOnly) return;
     run(createObject(board, type, { x, y }), (created) => {
-      commit({ ...board, objects: [...board.objects, created.type === "sticker" ? { ...created, assetId: stickerId } : created] }); setSelected(created.id); setPanel("properties"); setTool("select");
+      commit({ ...board, objects: [...board.objects, created.type === "sticker" ? { ...created, assetId: stickerId } : created.type === "shape" ? { ...created,shapeType } : created] }); setSelected(created.id); setPanel("properties"); setTool("select");
     });
   }
   function canvasPoint(event: { clientX: number; clientY: number }) {
@@ -335,7 +348,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
     // Safari uses proprietary gesture events for some trackpads; Chromium and Firefox use ctrl+wheel.
     let gestureScale: number | null = null;
     function wheel(event: WheelEvent) {
-      if ((event.target as Element).closest("input,textarea,select,[contenteditable],.comment-popover")) return;
+      if ((event.target as Element).closest("input,textarea,select,[contenteditable],.comment-popover,.canvas-minimap")) return;
       event.preventDefault();
       if (drag.current || selectionGesture.current || gestureScale !== null) return;
       const { point, page } = layout(event);
@@ -343,7 +356,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
       apply((previous) => wheelViewport(previous, point, delta, mode, pinch, page));
     }
     function gesture(event: Event) {
-      if ((event.target as Element).closest(".comment-popover")) return;
+      if ((event.target as Element).closest(".comment-popover,.canvas-minimap")) return;
       event.preventDefault();
       if (event.type === "gestureend") { gestureScale = null; return; }
       if (drag.current || selectionGesture.current) return;
@@ -401,7 +414,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
   const accountName = account?.displayName.trim() || account?.email || "Your account";
   const sidebarObjects = board.objects.filter((item) => item.type === "sticky-note" || item.type === "text");
 
-  return <main className="workspace">
+  return <main className="workspace" data-theme={appearanceModel.value.theme}>
     <header className="topbar">
       <div className="brand"><span className="logo">c<span>•</span></span><h1>CoCanvas</h1></div>
       <span className="header-divider" />
@@ -421,14 +434,14 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
       <div className="sidebar-bottom"><div className="tip-icon">✦</div><strong>A little room for possibility</strong><p>Start with a thought.<br />Make something of it.</p><button className="text-button" onClick={() => setPanel("ai")}>Explore your ideas <span>→</span></button></div>
       <div className="sidebar-footer"><span className="avatar tiny" title={accountName}>{avatar}</span><div>My workspace<small>{identity ? live && !live.connected ? "Connecting to board" : readOnly ? "View-only access" : "Cloud saved" : "Local mode"}</small></div></div>
     </aside>
-    <section className="canvas-area" ref={area} aria-label="Board canvas" tabIndex={0} onPointerDown={(event) => down(event)} onPointerMove={move} onPointerLeave={() => live?.cursor(null)} onPointerUp={up} onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture} style={{ cursor: tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair" }}>
+    <section className="canvas-area" ref={area} aria-label="Board canvas" tabIndex={0} onPointerDown={(event) => down(event)} onPointerMove={move} onPointerLeave={() => live?.cursor(null)} onPointerUp={up} onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture} style={{ backgroundColor: appearanceModel.value.background ?? "var(--canvas-bg)", backgroundImage: `radial-gradient(${readableColor("#cdd6cc",appearanceModel.background,1.5)}55 .8px,transparent .8px)`, cursor: tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair" }}>
       <div className="canvas-breadcrumb">WORKSPACE <span>/</span> <strong>{identity?.title ?? "First things first"}</strong></div>
-      <BoardCanvas board={board} pan={pan} zoom={zoom} selected={selectedIds} onError={setStatus} />
+      <BoardCanvas board={board} pan={pan} zoom={zoom} selected={selectedIds} onError={setStatus} background={appearanceModel.background} />
       {live && <div className="collaborator-cursors" aria-label="Collaborator cursors">{live.collaborators.filter((person) => person.cursor).map((person) => <div key={person.id}
         className="collaborator-cursor" data-testid="collaborator-cursor" data-peer-id={person.id} aria-label={`${person.name}'s cursor`}
         style={{ left: pan.x + person.cursor!.x * zoom, top: pan.y + person.cursor!.y * zoom, color: person.color }}>
         <svg width="18" height="22" viewBox="0 0 18 22" aria-hidden="true"><path d="M1 1L16 13L9 14L6 21Z" fill="currentColor" stroke="white" strokeWidth="1.5" /></svg>
-        <span style={{ background: person.color }}>{person.name}</span>
+        <span style={{ background: person.color,color:readableColor("#ffffff",person.color) }}>{person.name}</span>
       </div>)}</div>}
       <div className="canvas-world" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
         <svg className="connections" width="1" height="1" overflow="visible" aria-label="Board connectors">{board.objects.filter((item) => item.type === "connector").map((item) => {
@@ -439,6 +452,8 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
           </g>;
         })}</svg>
         {[...board.objects].sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id)).filter((item) => item.type !== "connector").map((item) => <div key={item.id} role="button" tabIndex={0} data-object-id={item.id} aria-label={objectLabel(item)} aria-pressed={selectedSet.has(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (event.shiftKey && tool === "select") toggleSelection(item.id); else choose(item); } }} onPointerDown={(event) => down(event, item)} className={`canvas-object ${item.type} ${selectedSet.has(item.id) || connectFrom === item.id ? "selected" : ""}`} style={{ left: item.x, top: item.y, width: item.width, height: item.height, transform: `rotate(${item.rotation}deg)`, zIndex: item.zIndex + 1, background: item.type === "sticky-note" ? item.backgroundColor : item.type === "shape" ? item.fill : "transparent", color: item.type === "text" ? item.textColor : undefined, fontSize: item.type === "text" ? item.fontSize : undefined, border: item.type === "shape" ? `${item.borderWidth}px solid ${item.borderColor}` : undefined, borderRadius: item.type === "shape" && item.shapeType === "ellipse" ? "50%" : undefined }}>
+          <ObjectText object={item} background={appearanceModel.background} autoText={appearanceModel.value.theme==="system"&&appearanceModel.value.background===null} />
+          {item.type === "shape" && <span className="shape-hit" style={{clipPath:shapeClip(item)}} />}
           {identity && item.type === "sticky-note" && <button className="note-comment-badge" aria-label={`Comments on this note (${comments.counts[item.id] ?? 0})`} aria-expanded={commentNoteId === item.id} aria-haspopup="dialog" onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); setSelected(item.id); setTool("select"); setCommentNoteId((current) => current === item.id ? null : item.id); }}>💬 {comments.counts[item.id] ?? 0}</button>}
           {selected === item.id && !readOnly && tool === "select" && (["top-left", "bottom-right"] as const).map((corner) => <button key={corner} className={`handle ${corner}`} aria-label={`Resize ${corner}`} title="Drag to resize, or use arrow keys" onPointerDown={(event) => startResize(event, item, corner)} onKeyDown={(event) => {
             const delta = { ArrowLeft: { x: -10, y: 0 }, ArrowRight: { x: 10, y: 0 }, ArrowUp: { x: 0, y: -10 }, ArrowDown: { x: 0, y: 10 } }[event.key];
@@ -449,6 +464,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
       {marquee && <div className="canvas-marquee" aria-hidden="true" style={{ left: Math.min(marquee.start.x, marquee.end.x), top: Math.min(marquee.start.y, marquee.end.y), width: Math.abs(marquee.start.x - marquee.end.x), height: Math.abs(marquee.start.y - marquee.end.y) }} />}
       <div className="canvas-hint">{tool === "connector" ? "Click two objects to connect them" : tool === "hand" ? "Drag anywhere to explore your board" : tool === "select" ? "Drag empty space to select objects" : "Click anywhere to add your idea"}</div>
       <div className="toolbar" onPointerDown={(event) => event.stopPropagation()}>{tools.map((entry) => <button key={entry.id} className={tool === entry.id ? "tool active" : "tool"} disabled={readOnly && entry.id !== "select" && entry.id !== "hand"} aria-label={entry.name} aria-pressed={tool === entry.id} title={`${entry.name} (${entry.key})`} onClick={() => { cancelGesture(); setTool(entry.id); setConnectFrom(null); }}><span>{entry.icon}</span><small>{entry.key}</small></button>)}<span className="toolbar-divider" /><button className="tool" aria-label="Undo" disabled={readOnly || (live ? !live.canUndo : !past.length)} onClick={undo}>↶</button><button className="tool" aria-label="Redo" disabled={readOnly || (live ? !live.canRedo : !future.length)} onClick={redo}>↷</button></div>
+      {tool === "shape" && <section className="shape-picker" aria-label="Shape picker" onPointerDown={e=>e.stopPropagation()}><label className="field">Shape<select aria-label="New shape type" value={shapeType} disabled={readOnly} onChange={e=>setShapeType(e.target.value as ShapeType)}>{shapeTypes.map(t=><option key={t} value={t}>{shapeNames[t]}</option>)}</select></label><p>Choose a shape, then click the canvas.</p><button className="button" disabled={readOnly} onClick={()=>{add("shape",(180-pan.x)/zoom,(120-pan.y)/zoom);}}>Add {shapeNames[shapeType]}</button></section>}
       {tool === "sticker" && <section className="sticker-picker" aria-label="Sticker picker" onPointerDown={(event) => event.stopPropagation()}>
         <label>Find a sticker<input aria-label="Search stickers" value={stickerSearch} onChange={(event) => setStickerSearch(event.target.value)} /></label>
         <p>Choose a sticker, then click the canvas to place it.</p>
@@ -461,9 +477,10 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
         <button className="button" onClick={readClipboard} disabled={readOnly}>Paste</button>
       </div>
       <div className="zoom-controls" onPointerDown={(event) => event.stopPropagation()}><button aria-label="Zoom out" onClick={() => setZoom((value) => Math.max(0.25, value - 0.1))}>−</button><button aria-label="Reset zoom" onClick={() => { setZoom(0.85); setPan({ x: 35, y: 25 }); }}>{Math.round(zoom * 100)}%</button><button aria-label="Zoom in" onClick={() => setZoom((value) => Math.min(2, value + 0.1))}>+</button></div>
+      <CanvasMinimap board={board} viewport={viewport} host={area} onNavigate={setViewport} />
       {identity && commentNote && <CommentPopover note={commentNote} pan={pan} zoom={zoom} onClose={() => setCommentNoteId(null)}><NoteComments key={commentNote.id} noteId={commentNote.id} model={comments} /></CommentPopover>}
     </section>
-    <aside className="inspector"><div className="panel-tabs"><button className={panel === "properties" ? "active" : ""} onClick={() => setPanel("properties")}>Design</button><button className={panel === "ai" ? "active" : ""} onClick={() => setPanel("ai")}>✦ Assistant</button></div>
+    <aside className="inspector"><AppearanceControls model={appearanceModel} /><div className="panel-tabs"><button className={panel === "properties" ? "active" : ""} onClick={() => setPanel("properties")}>Design</button><button className={panel === "ai" ? "active" : ""} onClick={() => setPanel("ai")}>✦ Assistant</button></div>
       {readOnly && <p className="panel-content">{live && !live.connected ? "Editing is paused while the board sync service reconnects. For local development, run npm run dev to start both services." : "This board is view-only. You can still manage your ChatGPT connection in Assistant."}</p>}
       {panel === "ai" ? (
           <BoardAIPanel
@@ -473,11 +490,16 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
               editingDisabled={readOnly}
           />
       ) : <fieldset className="readonly-fields" disabled={readOnly}>{selectedIds.length > 1 ? <div className="panel-content"><h2>{selectedIds.length} objects selected</h2><p>Drag a selected object to move the selection together.</p><button className="button danger" onClick={remove}>Delete selected objects</button></div> : object ? <div className="panel-content"><span className="eyebrow">SELECTED OBJECT</span><h2>{object.type === "sticky-note" ? "Sticky note" : object.type === "text" ? "Text" : object.type === "shape" ? "Shape" : object.type === "sticker" ? "Sticker" : "Connector"}</h2>
-        {(object.type === "sticky-note" || object.type === "text" || object.type === "shape") && <label className="field">Content<textarea onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur(); } }} aria-label="Object content" title="Saved automatically. Enter to finish editing; Shift+Enter for a new line." value={object.type === "text" ? object.content : object.text} onChange={(event) => update({ [object.type === "text" ? "content" : "text"]: event.target.value })} /></label>}
+        {(object.type === "sticky-note" || object.type === "text" || object.type === "shape") && <label className="field">Content<textarea onSelect={event=>{const input=event.currentTarget;setTextRange({id:object.id,start:input.selectionStart,end:input.selectionEnd,source:input.value});}} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur(); } }} aria-label="Object content" title="Saved automatically. Enter to finish editing; Shift+Enter for a new line." value={object.type === "text" ? object.content : object.text} onChange={(event) => update({ [object.type === "text" ? "content" : "text"]: event.target.value })} /></label>}
+        {(object.type === "sticky-note" || object.type === "text" || object.type === "shape") && <div className="highlight-controls"><p>Select text in Content using your mouse or Shift+Arrow, then choose a highlight. Up to 12 ranges per object.</p><div role="group" aria-label="Text highlighting">{[...highlightColors,null].map((color,i)=><button key={color??"remove"} type="button" className="button" aria-label={color?`Highlight ${["yellow","green","blue","pink"][i]}`:"Remove highlighting"} style={color?{background:color,color:"#17251f"}:undefined} onPointerDown={event=>event.preventDefault()} onClick={()=>{
+          const text=object.type==="text"?object.content:object.text;
+          if(!textRange||textRange.id!==object.id||textRange.source!==text){setStatus("Select the current text range in Content first.");return;}
+          run(changeHighlight(board,object.id,textRange.start,textRange.end,color),next=>commit(next,undefined,true));
+        }}>{color?"▰":"Clear"}</button>)}</div></div>}
         {object.type === "sticker" && <p>{stickerAsset(object.assetId).label}</p>}
         {object.type !== "connector" && <div className="field-grid">{(["x", "y", "width", "height", "rotation", "zIndex"] as const).map((key) => <label className="field" key={key}>{key}<input type="number" aria-label={key} value={object[key]} onChange={(event) => { if (event.target.value !== "") update({ [key]: Number(event.target.value) }); }} /></label>)}</div>}
         {(object.type === "sticky-note" || object.type === "shape") && <><label className="field">{object.type === "sticky-note" ? "Note color" : "Fill"}</label><div className="swatches">{colors.map((color) => <button key={color} aria-label={`Set color ${color}`} className={(object.type === "sticky-note" ? object.backgroundColor : object.fill) === color ? "picked" : ""} style={{ background: color }} onClick={() => update({ [object.type === "sticky-note" ? "backgroundColor" : "fill"]: color })} />)}</div></>}
-        {object.type === "shape" && <><label className="field">Shape type<select aria-label="Shape type" value={object.shapeType} onChange={(event) => update({ shapeType: event.target.value })}><option value="rectangle">Rectangle</option><option value="ellipse">Ellipse</option></select></label><label className="field">Border width<input aria-label="Border width" type="number" min={0} max={32} value={object.borderWidth} onChange={(event) => update({ borderWidth: Number(event.target.value) })} /></label><label className="field">Border color<input type="color" value={object.borderColor} onChange={(event) => update({ borderColor: event.target.value })} /></label></>}
+        {object.type === "shape" && <><label className="field">Shape type<select aria-label="Shape type" value={object.shapeType} onChange={(event) => update({ shapeType: event.target.value })}>{shapeTypes.map(t=><option key={t} value={t}>{shapeNames[t]}</option>)}</select></label><label className="field">Border width<input aria-label="Border width" type="number" min={0} max={32} value={object.borderWidth} onChange={(event) => update({ borderWidth: Number(event.target.value) })} /></label><label className="field">Border color<input type="color" value={object.borderColor} onChange={(event) => update({ borderColor: event.target.value })} /></label></>}
         {(object.type === "text" || object.type === "shape") && <><label className="field">Font size<input aria-label="Font size" type="number" value={object.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} /></label><label className="field">Text color<input type="color" value={object.textColor} onChange={(event) => update({ textColor: event.target.value })} /></label></>}
         {object.type === "connector" && <><p>{connectorLabel(object, board.objects)}</p><label className="field">Line color<input aria-label="Line color" type="color" value={object.strokeColor} onChange={(event) => update({ strokeColor: event.target.value })} /></label><label className="field">Line width<input aria-label="Line width" type="number" min={0.1} max={32} step={0.5} value={object.strokeWidth} onChange={(event) => update({ strokeWidth: Number(event.target.value) })} /></label><label className="field">Arrow style<select aria-label="Arrow style" value={object.arrowStyle} onChange={(event) => update({ arrowStyle: event.target.value })}><option value="none">No arrows</option><option value="end">End arrow</option><option value="both">Both ends</option></select></label></>}
         <button className="button danger" onClick={remove}>Delete object</button>
