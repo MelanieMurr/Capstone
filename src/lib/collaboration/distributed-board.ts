@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import * as Y from "yjs";
 import type { BoardDocument } from "../board/model.ts";
+import { enforceBoardRules,BoardRuleError } from "../board/groups.ts";
 import { applyChanges, readBoard, writeBoard } from "./shared-board.ts";
 import { persistBoard, restoreBoard } from "./persistence.ts";
 import type { Command } from "./recovery.ts";
@@ -57,6 +58,7 @@ export function openDistributedBoard(store: DistributedStore, token: string, boa
     const state = (extra: Record<string, unknown> = {}) => {
       const reset = resetDocument; resetDocument = false;
       return { type: "state" as const,
+      rejected:typeof extra.rejected==="string"?extra.rejected:undefined,
       update: Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64"), canEdit: editable,
       canUndo: editable && undo.canUndo(), canRedo: editable && undo.canRedo(), ...(reset ? { resetDocument: true } : {}), ...extra };
     };
@@ -89,9 +91,11 @@ export function openDistributedBoard(store: DistributedStore, token: string, boa
           }
           const candidate = await run(restoreBoard(boardId, latest.snapshot, latest.yjsState));
           try {
+            const before=await run(readBoard(candidate,boardId));
             const vector = Y.encodeStateVector(candidate);
             if (command.type === "edit") await run(applyChanges(candidate, boardId, command.changes, "candidate"));
             else Y.applyUpdate(candidate, undoUpdate!, "undo-candidate");
+            enforceBoardRules(before,await run(readBoard(candidate,boardId)));
             // Keep connector cleanup and validation identical to the existing service.
             await run(writeBoard(candidate, await run(readBoard(candidate, boardId)), "reconcile"));
             candidate.getMap<string>("receipts").set(command.requestId, user.id);
@@ -100,6 +104,12 @@ export function openDistributedBoard(store: DistributedStore, token: string, boa
             Y.applyUpdate(doc, Y.encodeStateAsUpdate(candidate, vector), command.type === "edit" ? ownOrigin : "committed");
             revision = latest.revision + 1; saved = { ...latest, ...value, revision };
             return state({ requestId: command.requestId });
+          } catch(error) {
+            if(error instanceof BoardRuleError){
+              if(undoUpdate)await replace(latest);
+              return state({requestId:command.requestId,rejected:error.message,...(undoUpdate?{historyReset:true}:{})});
+            }
+            throw error;
           } finally { candidate.destroy(); }
         }
         // A reconnect checks durable receipts before retrying, including ambiguous saves.

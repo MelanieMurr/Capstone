@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import * as Y from "yjs";
 import { z } from "zod";
+import { enforceBoardRules, BoardRuleError, normalizeGroups } from "../board/groups.ts";
 import { highlightSchema } from "../board/highlight-model.ts";
 import { boardDocumentSchema, boardObjectSchema } from "../board/model.ts";
 import type { BoardDocument, BoardObject } from "../board/model.ts";
@@ -13,12 +14,12 @@ export const changeSchema = z.discriminatedUnion("kind", [
 ]);
 export type Change = z.infer<typeof changeSchema>;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const safe = <A>(work: () => A) => Effect.try({ try: work, catch: () => new Error("Invalid shared-board operation.") });
+const safe = <A>(work: () => A) => Effect.try({ try: work, catch: cause => cause instanceof BoardRuleError ? cause : new Error("Invalid shared-board operation.") });
 
 function clean(boardId: string, objects: BoardObject[]): BoardDocument {
   const targets = new Set(objects.filter((o) => o.type !== "connector").map((o) => o.id));
-  return boardDocumentSchema.parse({ schemaVersion: 1, boardId, objects: objects.filter((o) => o.type !== "connector" ||
-    [o.start, o.end].every((end) => end.kind === "free" || targets.has(end.objectId))) });
+  return boardDocumentSchema.parse({ schemaVersion: 1, boardId, objects: normalizeGroups(objects.filter((o) => o.type !== "connector" ||
+    [o.start, o.end].every((end) => end.kind === "free" || targets.has(end.objectId)))) });
 }
 function rawObjects(doc: Y.Doc): BoardObject[] {
   return [...doc.getMap<Y.Map<unknown>>("objects")].map(([id, map]) => {
@@ -82,7 +83,9 @@ export const projectChanges = (board: BoardDocument, input: Change[]) => safe(()
       if (previous) objects.set(change.id, boardObjectSchema.parse({ ...previous, ...change.patch }));
     }
   }
-  return clean(board.boardId, [...objects.values()]);
+  const next=clean(board.boardId, [...objects.values()]);
+  enforceBoardRules(board,next);
+  return next;
 });
 
 export const writeBoard = (doc: Y.Doc, next: BoardDocument, origin: unknown) => safe(() => {
@@ -98,6 +101,7 @@ export const writeBoard = (doc: Y.Doc, next: BoardDocument, origin: unknown) => 
     for (const object of next.objects) {
       let map = objects.get(object.id);
       if (!map) { map = new Y.Map<unknown>(); objects.set(object.id, map); }
+      for(const key of ["groupId","locked"])if(!(key in object)&&map.has(key))map.delete(key);
       const highlights="highlights" in object?object.highlights??[]:[];
       const keys=new Set(highlights.map(h=>`highlight:${h.id}`));
       for(const key of map.keys())if(key.startsWith("highlight:")&&!keys.has(key))map.delete(key);

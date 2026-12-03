@@ -107,3 +107,10 @@
 .board-voting li .button { display:block; margin-top:6px; }
 .board-voting fieldset { display:grid; gap:8px; border:1px solid var(--line); border-radius:8px; }
 .board-voting [role=alertdialog] { border:2px solid var(--selection); border-radius:8px; padding:12px; }
+.group-controls { padding:12px 16px; border-bottom:1px solid var(--line); }
+.group-controls p,.group-controls small { color:var(--muted); font-size:11px; }
+.group-controls>div { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px; }
+.group-controls .button { padding:7px 10px; }
+.group-lock-badge { position:absolute; left:4px; top:4px; z-index:4; padding:2px 5px; font-size:10px; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:4px; pointer-events:none; }
+.canvas-object[data-locked=true] { cursor:not-allowed; }
+.canvas-object[data-group-id].selected { outline-style:dashed; }

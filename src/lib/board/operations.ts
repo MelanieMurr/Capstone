@@ -1,3 +1,4 @@
+import { enforceBoardRules,BoardRuleError,expandGroups } from "./groups";
 import { stickerAsset } from "./stickers";
 import { Effect } from "effect";
 import { boardDocumentSchema, boardObjectSchema } from "./model";
@@ -14,8 +15,9 @@ export const patchObject = (board: BoardDocument, id: string, patch: Record<stri
     const object = board.objects.find((item) => item.id === id);
     if (!object) throw new Error();
     if ("id" in patch || "type" in patch) throw new Error();
-    return boardDocumentSchema.parse({ ...board, objects: board.objects.map((item) => item.id === id ? { ...item, ...patch } : item) });
-  }, catch: () => new Error("This change is outside the supported object values."),
+    const next=boardDocumentSchema.parse({ ...board, objects: board.objects.map((item) => item.id === id ? { ...item, ...patch } : item) });
+    enforceBoardRules(board,next);return next;
+  }, catch: e => e instanceof BoardRuleError?e:new Error("This change is outside the supported object values."),
 });
 export const resizeObject = (board: BoardDocument, id: string, corner: ResizeCorner, delta: Point) => Effect.gen(function* () {
   const object = board.objects.find((item) => item.id === id);
@@ -70,9 +72,11 @@ export const connectObjects = (board: BoardDocument, sourceId: string, targetId:
 export const deleteObject = (board: BoardDocument, id: string) => Effect.try({
   try: () => {
     if (!board.objects.some((item) => item.id === id)) throw new Error();
-    return boardDocumentSchema.parse({ ...board, objects: board.objects.filter((item) => item.id !== id &&
-      !(item.type === "connector" && [item.start, item.end].some((end) => end.kind === "attached" && end.objectId === id))) });
-  }, catch: () => new Error("The selected object could not be deleted."),
+    const removed=new Set(expandGroups(board,[id]));
+    const next=boardDocumentSchema.parse({ ...board, objects: board.objects.filter((item) => !removed.has(item.id) &&
+      !(item.type === "connector" && [item.start, item.end].some((end) => end.kind === "attached" && removed.has(end.objectId)))) });
+    enforceBoardRules(board,next);return next;
+  }, catch: e=>e instanceof BoardRuleError?e:new Error("The selected object could not be deleted."),
 });
 
 export function connectorLabel(item: Extract<BoardObject, { type: "connector" }>, objects: readonly BoardObject[]) {

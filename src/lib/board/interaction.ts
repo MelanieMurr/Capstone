@@ -1,3 +1,4 @@
+import { enforceBoardRules,BoardRuleError,expandGroups } from "./groups";
 import { Effect } from "effect";
 import { boardDocumentSchema, resolveEndpoint } from "./model";
 import type { BoardDocument, BoardObject, ConnectorEndpoint } from "./model";
@@ -5,19 +6,19 @@ import type { Point } from "./viewport";
 
 const prefix = "CoCanvas objects v1\n";
 const maxClipboardBytes = 180_000; // Leave room for the shared edit frame envelope.
-const valid = (work: () => BoardDocument, message: string) => Effect.try({
-  try: () => boardDocumentSchema.parse(work()), catch: () => new Error(message),
+const valid = (board:BoardDocument,work: () => BoardDocument, message: string) => Effect.try({
+  try: () => {const next=boardDocumentSchema.parse(work());enforceBoardRules(board,next);return next;}, catch: e => e instanceof BoardRuleError?e:new Error(message),
 });
 
-export const deleteSelection = (board: BoardDocument, ids: readonly string[]) => valid(() => {
-  const removed = new Set(ids);
+export const deleteSelection = (board: BoardDocument, ids: readonly string[]) => valid(board,() => {
+  const removed = new Set(expandGroups(board,ids));
   const remains = (end: ConnectorEndpoint) => end.kind === "free" || !removed.has(end.objectId);
   return { ...board, objects: board.objects.filter((item) => !removed.has(item.id) &&
     (item.type !== "connector" || (remains(item.start) && remains(item.end)))) };
 }, "Could not delete the selection.");
 
-export const moveSelection = (board: BoardDocument, ids: readonly string[], delta: Point) => valid(() => {
-  const selected = new Set(ids);
+export const moveSelection = (board: BoardDocument, ids: readonly string[], delta: Point) => valid(board,() => {
+  const selected = new Set(expandGroups(board,ids));
   const move = (p: Point) => ({ x: p.x + delta.x, y: p.y + delta.y });
   const end = (p: ConnectorEndpoint): ConnectorEndpoint => p.kind === "free" ? { kind: "free", ...move(p) } : p;
   return { ...board, objects: board.objects.map((item) => !selected.has(item.id) ? item :
@@ -26,7 +27,7 @@ export const moveSelection = (board: BoardDocument, ids: readonly string[], delt
 
 export const encodeSelection = (board: BoardDocument, ids: readonly string[]) => Effect.try({
   try: () => {
-    const selected = new Set(ids);
+    const selected = new Set(expandGroups(board,ids));
     const endpoint = (end: ConnectorEndpoint): ConnectorEndpoint => {
       if (end.kind === "free" || selected.has(end.objectId)) return end;
       const point = resolveEndpoint(end, board.objects);
@@ -74,9 +75,10 @@ export const pasteSelection = (board: BoardDocument, payload: string, target: Po
     }
     const offset = (p: Point) => ({ x: p.x - x + target.x, y: p.y - y + target.y });
     const endpoint = (p: ConnectorEndpoint): ConnectorEndpoint => p.kind === "free" ? { kind: "free", ...offset(p) } : { ...p, objectId: ids.get(p.objectId)! };
+    const groupIds=new Map(source.objects.filter(o=>o.groupId).map(o=>[o.groupId!,makeId()]));
     const top = board.objects.reduce((value, item) => Math.max(value, item.zIndex), 0);
     const objects = [...source.objects].sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id)).map((item, index) => {
-      const geometry = { ...offset(item), id: ids.get(item.id)!, zIndex: top + index + 1 };
+      const geometry = { ...offset(item), ...(item.groupId?{groupId:groupIds.get(item.groupId)!}:{}), ...(item.locked?{locked:false}:{}), id: ids.get(item.id)!, zIndex: top + index + 1 };
       return item.type === "connector" ? { ...item, ...geometry, start: endpoint(item.start), end: endpoint(item.end) } : { ...item, ...geometry };
     });
     return { board: boardDocumentSchema.parse({ ...board, objects: [...board.objects, ...objects] }), ids: objects.map((item) => item.id) };

@@ -2,12 +2,13 @@ import { Effect } from "effect";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AppError, accessInputSchema, boardInputSchema, boardRowSchema, idSchema, loginSchema, signupSchema } from "./contracts";
+import { assertBoardRules,BoardRuleError } from "../board/groups";
 import { persistBoard, restoreBoard } from "../collaboration/persistence";
 import { readBoard, writeBoard } from "../collaboration/shared-board";
 import { boardDocumentSchema } from "../board/model";
 import type { BoardDocument } from "../board/model";
 
-const fail = (cause: unknown) => cause instanceof AppError ? cause : new AppError("The request could not be completed. Please try again.", 503);
+const fail = (cause: unknown) => cause instanceof BoardRuleError ? new AppError(cause.message,409) : cause instanceof AppError ? cause : new AppError("The request could not be completed. Please try again.", 503);
 export const authenticated = (client: SupabaseClient) => Effect.tryPromise({
   try: async () => {
     const { data, error } = await client.auth.getUser();
@@ -108,6 +109,7 @@ export const saveDocument = (client: SupabaseClient, id: string, input: unknown)
     const restored = await Effect.runPromise(restoreBoard(id, previous.snapshot, previous.yjs_state));
     let stored: { snapshot: BoardDocument; yjsState: string };
     try {
+      await Effect.runPromise(assertBoardRules(await Effect.runPromise(readBoard(restored,id)),parsed.data.document));
       await Effect.runPromise(writeBoard(restored, parsed.data.document, "snapshot-import"));
       stored = await Effect.runPromise(persistBoard(restored, id));
     } finally { restored.destroy(); }

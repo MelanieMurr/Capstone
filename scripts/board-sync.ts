@@ -9,6 +9,7 @@ import { createClient } from "@supabase/supabase-js";
 import { Effect } from "effect";
 import * as Y from "yjs";
 import { z } from "zod";
+import { enforceBoardRules } from "../src/lib/board/groups.ts";
 import { applyChanges, changeSchema, readBoard, writeBoard } from "../src/lib/collaboration/shared-board.ts";
 import type { BoardDocument } from "../src/lib/board/model.ts";
 
@@ -152,12 +153,14 @@ export function startSyncServer(backend: Backend, port = 1235, origins = ["http:
             send(socket, { type: "ack", requestId: frame.requestId, canUndo: current.undo.canUndo(), canRedo: current.undo.canRedo() });
             return;
           }
+          const before=await Effect.runPromise(readBoard(current.room.doc,current.boardId));
           const vector = Y.encodeStateVector(current.room.doc);
           if (frame.type === "edit") await Effect.runPromise(applyChanges(current.room.doc, current.boardId, frame.changes, current.origin));
           else if (frame.type === "undo") current.undo.undo();
           else current.undo.redo();
           // Undo/concurrent deletion can leave a dangling attachment; remove it.
           const snapshot = await Effect.runPromise(readBoard(current.room.doc, current.boardId));
+          enforceBoardRules(before,snapshot);
           await Effect.runPromise(writeBoard(current.room.doc, snapshot, "reconcile"));
           // Save the receipt with the edit: reconnects can identify a lost acknowledgement.
           current.room.doc.transact(() => receipts.set(frame.requestId, current.presence.userId), "receipt");

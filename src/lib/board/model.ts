@@ -8,6 +8,8 @@ const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a six-digit hex color")
 const point = z.strictObject({ x: finite, y: finite });
 const base = {
   id: z.uuid(),
+  groupId: z.uuid().nullable().optional(),
+  locked: z.boolean().optional(),
   x: finite.default(0),
   y: finite.default(0),
   width: dimension.default(200),
@@ -81,6 +83,9 @@ export const boardDocumentSchema = z.strictObject({
 }).superRefine((board, ctx) => {
   const objects = new Map(board.objects.map((object) => [object.id, object]));
   const seen = new Set<string>();
+  const groupSizes=new Map<string,number>();
+  for(const object of board.objects)if(object.groupId)groupSizes.set(object.groupId,(groupSizes.get(object.groupId)??0)+1);
+  if([...groupSizes.values()].some(size=>size>1000))ctx.addIssue({code:"custom",path:["objects"],message:"Groups support at most 1,000 objects."});
   board.objects.forEach((object, index) => {
     if (seen.has(object.id)) {
       ctx.addIssue({ code: "custom", path: ["objects", index, "id"], message: "Duplicate object ID" });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { groupObjects,lockObjects } from "../board/groups";
 import { Effect } from "effect";
 import { boardDocumentSchema } from "../board/model";
 import { openDistributedBoard, BoardAccessError, BoardBusyError } from "./distributed-board";
@@ -33,6 +34,31 @@ async function contents(f: Awaited<ReturnType<typeof setup>>) {
   try { return await run(readBoard(doc, f.boardId)); } finally { doc.destroy(); }
 }
 describe("distributed Yjs board connections", () => {
+
+  it("shares flat group/lock metadata across independent connections and reconnects",async()=>{
+    const f=await setup(),a=await f.open(),b=await f.open(f.bob),second=randomUUID();
+    const shape=boardDocumentSchema.parse({schemaVersion:1,boardId:f.boardId,objects:[{id:second,type:"shape",text:"Grouped shape"}]}).objects[0]!;
+    await run(a.command({type:"edit",requestId:randomUUID(),changes:[{kind:"create",object:shape}]}));
+    const before=await contents(f),grouped=await run(groupObjects(before,[f.objectId,second]));
+    await run(a.command({type:"edit",requestId:randomUUID(),changes:await run(changesBetween(before,grouped))}));expect(await run(b.poll())).not.toBeNull();
+    const unlocked=await contents(f),locked=await run(lockObjects(unlocked,[second],true));await run(b.command({type:"edit",requestId:randomUUID(),changes:await run(changesBetween(unlocked,locked))}));
+    const reopened=await f.open();expect(reopened.initial([]).update).toBeTruthy();expect((await contents(f)).objects.every(o=>o.groupId===grouped.objects[0]!.groupId&&o.locked)).toBe(true);
+    const deny=await run(a.command(f.edit({groupId:null})));expect(deny.rejected).toContain("Unlock");
+    const current=await contents(f),next=await run(lockObjects(current,[second],false));await run(b.command({type:"edit",requestId:randomUUID(),changes:await run(changesBetween(current,next))}));
+    await run(a.command({type:"capture",requestId:randomUUID()}));await run(a.command({type:"edit",requestId:randomUUID(),changes:[{kind:"delete",id:f.objectId},{kind:"delete",id:second}]}));await run(a.command({type:"capture",requestId:randomUUID()}));expect((await contents(f)).objects).toHaveLength(0);
+    await run(a.command({type:"undo",requestId:randomUUID()}));expect((await contents(f)).objects).toHaveLength(2);expect(new Set((await contents(f)).objects.map(o=>o.groupId)).size).toBe(1);
+  });
+  it("rejects undo and edits against a teammate's newer lock without corrupting durable state",async()=>{
+    const f=await setup(),a=await f.open(),b=await f.open(f.bob);
+    await run(a.command({type:"capture",requestId:randomUUID()}));await run(a.command(f.edit({x:250})));await run(a.command({type:"capture",requestId:randomUUID()}));
+    await run(b.command(f.edit({locked:true})));
+    const undo=await run(a.command({type:"undo",requestId:randomUUID()}));expect(undo).toMatchObject({historyReset:true,resetDocument:true});expect(undo.rejected).toContain("Unlock");
+    expect((await contents(f)).objects[0]).toMatchObject({x:250,locked:true});
+    const rejected=await run(a.command(f.edit({text:"Locked overwrite"})));expect(rejected.rejected).toContain("Unlock");expect((await contents(f)).objects[0]).toMatchObject({locked:true});
+    f.viewOnly();await expect(run(a.command(f.edit({locked:false})))).rejects.toThrow("edit access");f.allowEdit();
+    await run(a.command(f.edit({locked:false})));await run(a.command(f.edit({text:"Unlocked edit"})));expect((await contents(f)).objects[0]).toMatchObject({text:"Unlocked edit",locked:false});
+  });
+
   it("initializes a legacy board with one durable seed across simultaneous joins", async () => {
     const f = await setup(); await Promise.all([f.open(), f.open(f.bob)]);
     expect(f.stored().revision).toBe(1); expect((await contents(f)).objects).toHaveLength(1);

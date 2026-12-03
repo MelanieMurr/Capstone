@@ -11,7 +11,7 @@ import { reconnectDelay, recoverCommands } from "./recovery";
 import type { Command } from "./recovery";
 
 const messageSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("state"), update: z.string(), requestId: z.string().optional(), canEdit: z.boolean(), canUndo: z.boolean(), canRedo: z.boolean(), settled: z.array(z.uuid()).optional(), historyReset: z.boolean().optional(), resetDocument: z.boolean().optional() }),
+  z.object({ type: z.literal("state"), update: z.string(), requestId: z.string().optional(), canEdit: z.boolean(), canUndo: z.boolean(), canRedo: z.boolean(), settled: z.array(z.uuid()).optional(), historyReset: z.boolean().optional(), resetDocument: z.boolean().optional(), rejected:z.string().optional() }),
   z.object({ type: z.literal("ack"), requestId: z.string(), canUndo: z.boolean(), canRedo: z.boolean() }),
   z.object({ type: z.literal("error"), code: z.string().optional(), message: z.string() }),
   z.object({ type: z.literal("presence"), peers: z.array(collaboratorSchema).max(1000) }),
@@ -132,6 +132,7 @@ export function useSharedBoard(boardId: string): LiveBoard {
             if (message.type === "error") { if (message.code === "join" || message.code === "retry") retry(new Error(message.message || "Could not join the shared board."), attempt); else fatal(new Error(message.message)); return; }
             if (message.type === "presence") { setView((old) => ({ ...old, collaborators: message.peers })); return; }
             if (message.type === "state") {
+              if(message.rejected){pending=[];inFlight=null;notice=`${message.rejected} Unsent edits cleared; select the current objects and try again.`;}
               const update = Uint8Array.from(atob(message.update), (character) => character.charCodeAt(0));
               if (first) {
                 const recovered = Effect.runSync(recoverCommands(pending, message.settled ?? [], !!message.historyReset, message.canEdit));
@@ -142,6 +143,7 @@ export function useSharedBoard(boardId: string): LiveBoard {
               if (message.resetDocument) { doc.destroy(); doc = new Y.Doc(); }
               Y.applyUpdate(doc, update, "server"); connected = true; editable = message.canEdit;
             }
+            if(message.requestId&&!("rejected" in message&&message.rejected))notice="";
             if (message.requestId && message.requestId === inFlight) { pending.shift(); inFlight = null; }
             setView((old) => ({ ...old, connected, canEdit: editable, canUndo: message.canUndo, canRedo: message.canRedo }));
             publish();
