@@ -101,3 +101,9 @@
 /* System-following free text gets the right contrast before hydration as well. */
 .workspace .board-text[data-auto-text] { color:var(--object-ink-light) !important; }
 @media(prefers-color-scheme:dark){.workspace .board-text[data-auto-text]{color:var(--object-ink-dark) !important;}}
+.note-vote-badge { position:absolute; bottom:4px; right:4px; padding:4px 7px; z-index:3; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:7px; font-size:12px; }
+.note-vote-badge[aria-pressed=true] { outline:2px solid var(--selection); }
+.board-voting li { margin:12px 0; overflow-wrap:anywhere; }
+.board-voting li .button { display:block; margin-top:6px; }
+.board-voting fieldset { display:grid; gap:8px; border:1px solid var(--line); border-radius:8px; }
+.board-voting [role=alertdialog] { border:2px solid var(--selection); border-radius:8px; padding:12px; }

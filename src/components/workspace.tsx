@@ -19,6 +19,7 @@ import { cursorToBoard } from "../lib/collaboration/presence";
 import { panTo, wheelViewport, zoomAt } from "../lib/board/viewport";
 import type { Point } from "../lib/board/viewport";
 import { deleteSelection, encodeSelection, isCanvasClipboard, moveSelection, pasteSelection, selectInRect } from "../lib/board/interaction";
+import BoardVoting, { useVoting } from "./board-voting";
 import ObjectText from "./object-text";
 import { changeHighlight } from "../lib/board/highlights";
 import { highlightColors } from "../lib/board/highlight-model";
@@ -75,7 +76,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
   const [past, setPast] = useState<BoardDocument[]>([]);
   const [future, setFuture] = useState<BoardDocument[]>([]);
   const [status, setStatus] = useState(identity ? "" : "Saved on this device");
-  const [panel, setPanel] = useState<"properties" | "ai">("properties");
+  const [panel, setPanel] = useState<"properties" | "ai" | "voting">("properties");
   const [commentNoteId, setCommentNoteId] = useState<string | null>(null);
   const [dialog, setDialog] = useState(false);
   const [search, setSearch] = useState("");
@@ -90,6 +91,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
   const pasteLatest = useRef<(text: string) => void>(() => {});
   const object = board.objects.find((item) => item.id === selected);
   const commentNote = board.objects.find((item) => item.id === commentNoteId && item.type === "sticky-note");
+  const votingModel=useVoting(identity?.id);
   const comments = useNoteComments(identity?.id, commentNote?.id);
   useEffect(() => { if (!commentNote) setCommentNoteId(null); }, [commentNote]);
   const run = <A,>(program: Effect.Effect<A, Error>, success: (value: A) => void, recover?: () => void) => {
@@ -454,6 +456,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
         {[...board.objects].sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id)).filter((item) => item.type !== "connector").map((item) => <div key={item.id} role="button" tabIndex={0} data-object-id={item.id} aria-label={objectLabel(item)} aria-pressed={selectedSet.has(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (event.shiftKey && tool === "select") toggleSelection(item.id); else choose(item); } }} onPointerDown={(event) => down(event, item)} className={`canvas-object ${item.type} ${selectedSet.has(item.id) || connectFrom === item.id ? "selected" : ""}`} style={{ left: item.x, top: item.y, width: item.width, height: item.height, transform: `rotate(${item.rotation}deg)`, zIndex: item.zIndex + 1, background: item.type === "sticky-note" ? item.backgroundColor : item.type === "shape" ? item.fill : "transparent", color: item.type === "text" ? item.textColor : undefined, fontSize: item.type === "text" ? item.fontSize : undefined, border: item.type === "shape" ? `${item.borderWidth}px solid ${item.borderColor}` : undefined, borderRadius: item.type === "shape" && item.shapeType === "ellipse" ? "50%" : undefined }}>
           <ObjectText object={item} background={appearanceModel.background} autoText={appearanceModel.value.theme==="system"&&appearanceModel.value.background===null} />
           {item.type === "shape" && <span className="shape-hit" style={{clipPath:shapeClip(item)}} />}
+          {identity && item.type==="sticky-note" && votingModel.status?.eligibleIds.includes(item.id) && votingModel.status.state!=="idle" && <button className="note-vote-badge" aria-label={`${votingModel.status.ownVotes.includes(item.id)?"Withdraw vote from":"Vote for"} ${item.text.slice(0,40)||"Untitled note"}; ${votingModel.status.totals[item.id]??0} votes`} aria-pressed={votingModel.status.ownVotes.includes(item.id)} disabled={votingModel.busy||!votingModel.status.canVote||(!votingModel.status.ownVotes.includes(item.id)&&votingModel.status.ownVotes.length>=votingModel.status.allowance)} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void votingModel.act({action:"vote",roundId:votingModel.status!.roundId,objectId:item.id,selected:!votingModel.status!.ownVotes.includes(item.id)});}}>● {votingModel.status.totals[item.id]??0}</button>}
           {identity && item.type === "sticky-note" && <button className="note-comment-badge" aria-label={`Comments on this note (${comments.counts[item.id] ?? 0})`} aria-expanded={commentNoteId === item.id} aria-haspopup="dialog" onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); setSelected(item.id); setTool("select"); setCommentNoteId((current) => current === item.id ? null : item.id); }}>💬 {comments.counts[item.id] ?? 0}</button>}
           {selected === item.id && !readOnly && tool === "select" && (["top-left", "bottom-right"] as const).map((corner) => <button key={corner} className={`handle ${corner}`} aria-label={`Resize ${corner}`} title="Drag to resize, or use arrow keys" onPointerDown={(event) => startResize(event, item, corner)} onKeyDown={(event) => {
             const delta = { ArrowLeft: { x: -10, y: 0 }, ArrowRight: { x: 10, y: 0 }, ArrowUp: { x: 0, y: -10 }, ArrowDown: { x: 0, y: 10 } }[event.key];
@@ -480,9 +483,9 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
       <CanvasMinimap board={board} viewport={viewport} host={area} onNavigate={setViewport} />
       {identity && commentNote && <CommentPopover note={commentNote} pan={pan} zoom={zoom} onClose={() => setCommentNoteId(null)}><NoteComments key={commentNote.id} noteId={commentNote.id} model={comments} /></CommentPopover>}
     </section>
-    <aside className="inspector"><AppearanceControls model={appearanceModel} /><div className="panel-tabs"><button className={panel === "properties" ? "active" : ""} onClick={() => setPanel("properties")}>Design</button><button className={panel === "ai" ? "active" : ""} onClick={() => setPanel("ai")}>✦ Assistant</button></div>
+    <aside className="inspector"><AppearanceControls model={appearanceModel} /><div className="panel-tabs"><button className={panel === "properties" ? "active" : ""} onClick={() => setPanel("properties")}>Design</button><button className={panel === "ai" ? "active" : ""} onClick={() => setPanel("ai")}>✦ Assistant</button><button className={panel==="voting"?"active":""} onClick={()=>setPanel("voting")}>Voting</button></div>
       {readOnly && <p className="panel-content">{live && !live.connected ? "Editing is paused while the board sync service reconnects. For local development, run npm run dev to start both services." : "This board is view-only. You can still manage your ChatGPT connection in Assistant."}</p>}
-      {panel === "ai" ? (
+      {panel === "voting" ? identity ? <BoardVoting model={votingModel} board={board}/> : <div className="panel-content"><h2>Dot voting</h2><p>Open a saved board to vote.</p></div> : panel === "ai" ? (
           <BoardAIPanel
               board={board}
               savedBoardId={identity?.id}
