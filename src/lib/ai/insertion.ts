@@ -36,3 +36,14 @@ export function insertAIResult(board: BoardDocument, operation: unknown, input: 
     });
   });
 }
+
+/** The visible reply is the preview; this runs only after clicking Add to board. */
+export const insertChatReply = (board: BoardDocument, reply: string) => Effect.try({
+  try: () => {
+    if (!reply.trim() || reply.length > 10000) throw new Error("This reply cannot fit in one board text object.");
+    const top = Math.max(0,...board.objects.filter(object=>object.type!=="connector").map(object=>object.y+Math.hypot(object.width,object.height)))+80;
+    const highest = Math.max(0,...board.objects.map(object=>object.zIndex));
+    const object = boardObjectSchema.parse({ id:crypto.randomUUID(),type:"text",content:reply.trim(),x:80,y:top,width:420,height:Math.max(180,Math.ceil(reply.length/32)*30),fontSize:20,zIndex:highest+1 });
+    return boardDocumentSchema.parse({...board,objects:[...board.objects,object]});
+  }, catch: error => error instanceof Error ? error : new Error("Could not add this reply to the board."),
+});

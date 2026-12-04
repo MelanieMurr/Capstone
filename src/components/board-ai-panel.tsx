@@ -7,18 +7,21 @@ import { operationSchema } from "../lib/ai/evaluation";
 import type { AIOperation, AIResult } from "../lib/ai/evaluation";
 import { requestBoardAI } from "../lib/ai/board-request";
 import type { SubmittedNote } from "../lib/ai/categorization";
+import BoardAIChat from "./board-ai-chat";
 import ChatGPTConnectionPanel from "./chatgpt-connection";
 import type { ChatGPTSelection } from "./chatgpt-connection";
 
 type Preview = { operation: AIOperation; notes: SubmittedNote[]; result: AIResult };
 const labels = { categorize: "categorization", summary: "summary", "action-items": "action items" };
 
-export default function BoardAIPanel({ board, savedBoardId, onConfirmResult, editingDisabled = false }: {
+export default function BoardAIPanel({ board, savedBoardId, onConfirmResult, onAddReply, editingDisabled = false }: {
+  onAddReply?: ((text: string) => Effect.Effect<void, Error>) | undefined;
   board: BoardDocument;
   savedBoardId?: string | undefined;
   editingDisabled?: boolean;
   onConfirmResult: (operation: AIOperation, input: unknown, notes: SubmittedNote[]) => Effect.Effect<void, Error>;
 }) {
+  const [mode,setMode]=useState<"chat"|"tools">("chat");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [operation, setOperation] = useState<AIOperation>("summary");
   const [busy, setBusy] = useState(false);
@@ -61,7 +64,15 @@ export default function BoardAIPanel({ board, savedBoardId, onConfirmResult, edi
       }));
     } finally { inFlight.current = false; }
   }
-  return <section className="panel-content">
+  return <div className="assistant-panel"><div className="assistant-mode-tabs" role="tablist" aria-label="Assistant mode" onKeyDown={event=>{
+    if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
+    event.preventDefault();const next=event.key==="Home"?"chat":event.key==="End"?"tools":mode==="chat"?"tools":"chat";
+    setMode(next);const host=event.currentTarget;Effect.runSync(Effect.sync(()=>host.querySelector<HTMLButtonElement>(`#assistant-${next}-tab`)?.focus()));
+  }}>
+    <button id="assistant-chat-tab" role="tab" tabIndex={mode==="chat"?0:-1} aria-selected={mode==="chat"} aria-controls="assistant-chat-content" onClick={()=>setMode("chat")}>Chat</button>
+    <button id="assistant-tools-tab" role="tab" tabIndex={mode==="tools"?0:-1} aria-selected={mode==="tools"} aria-controls="assistant-tools-content" onClick={()=>setMode("tools")}>Board tools</button>
+  </div><div id="assistant-chat-content" role="tabpanel" aria-labelledby="assistant-chat-tab" hidden={mode!=="chat"}><BoardAIChat key={savedBoardId??board.boardId} board={board} savedBoardId={savedBoardId} editingDisabled={editingDisabled} onAddReply={onAddReply}/></div>
+  <section id="assistant-tools-content" role="tabpanel" aria-labelledby="assistant-tools-tab" hidden={mode!=="tools"} className="panel-content">
     <span className="eyebrow">YOUR BOARD ASSISTANT</span><h2>Explore your notes</h2>
     <p>Choose sticky notes and an operation. Results are previews until you confirm.</p>
     <label className="field">AI provider<select aria-label="AI provider" disabled={busy} value={provider} onChange={(event) => {
@@ -69,7 +80,7 @@ export default function BoardAIPanel({ board, savedBoardId, onConfirmResult, edi
         onSuccess: (value) => { setProvider(value); clearPreview(); }, onFailure: (error) => { setFailed(true); setMessage(error.message); },
       }));
     }}><option value="openai-api">CoCanvas AI</option>{process.env.NODE_ENV !== "production" && <><option value="chatgpt">ChatGPT subscription (local)</option><option value="local-codex">Local Codex CLI</option></>}</select></label>
-    {provider === "openai-api" ? <p>CoCanvas provides this assistant using OpenAI. Only your selected notes are sent for analysis when you run a request. No OpenAI account is required. Limits: 4 requests per minute and 20 per day per user; 100 per day and 10 per minute across CoCanvas. Daily limits reset at midnight UTC.</p> : provider === "chatgpt" ? <ChatGPTConnectionPanel onChange={setConnection} disabled={busy} /> : <p>Uses the Codex CLI account signed in on this computer. This is an explicit provider choice; requests never fall back to API-key billing.</p>}
+    {provider === "openai-api" ? null : provider === "chatgpt" ? <ChatGPTConnectionPanel onChange={setConnection} disabled={busy} /> : <p>Uses the Codex CLI account signed in on this computer. This is an explicit provider choice; requests never fall back to API-key billing.</p>}
     {editingDisabled && <p>Board editing is paused. You can connect ChatGPT now; AI generation and insertion become available when you have an active editor connection.</p>}
     {provider === "openai-api" && !savedBoardId && <p>Open a saved board to use CoCanvas AI.</p>}
     <fieldset disabled={busy || editingDisabled || (provider === "openai-api" && !savedBoardId)}>
@@ -100,5 +111,5 @@ export default function BoardAIPanel({ board, savedBoardId, onConfirmResult, edi
         <button type="button" className="button" disabled={busy} onClick={() => { clearPreview(); setMessage("Cancelled. Your board was not changed."); }}>Cancel</button>
       </div>
     </section>}
-  </section>;
+  </section></div>;
 }

@@ -10,6 +10,10 @@ describe("public deployment AI availability", () => {
   it("offers the billed board assistant without exposing local providers in production", () => {
     vi.stubEnv("NODE_ENV", "production");
     const output = render();
+    expect(output).toContain("Assistant chat");
+    expect(output).toContain("Message the assistant");
+    expect(output).toContain('aria-selected="true" aria-controls="assistant-chat-content"');
+    expect(output).not.toContain("CoCanvas provides this assistant");
     expect(output).toContain("CoCanvas AI");
     expect(output).toContain("Run AI request");
     expect(output).not.toContain("Continue with ChatGPT");

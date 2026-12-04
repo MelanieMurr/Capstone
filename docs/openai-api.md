@@ -15,7 +15,7 @@ https://cocanvas-chi.vercel.app. Preview environments have no API credentials fr
 this rollout. Local subscription and CLI providers retain their local-only guards.
 No new libraries were installed.
 
-The Responses API uses the existing OpenAI SDK, an explicit official API endpoint,
+The preset Board tools use the existing OpenAI SDK and Responses API, an explicit official API endpoint,
 `store:false`, strict JSON output, no tools, no retries, an 80-second timeout and
 4,000 maximum output tokens. All output is validated against the response schema
 and the exact submitted note IDs. Refusal, incomplete output and invalid references
@@ -28,7 +28,7 @@ The board AI route authenticates the session, verifies editor access, checks the
 request origin, reads at most 60,000 bytes, and compares every selected note's text
 to the saved shared document before reserving quota or invoking OpenAI. Only the
 selected note IDs/text are sent; collaboration credentials and unrelated objects
-are not included. The UI explains this before users run requests. Results remain
+are not included. The long provider/quota explanation was removed from the interface at the owner's request on December 4. Limits are still enforced, with feedback when a request is blocked. Board-tool results remain
 previews until users confirm insertion, using the existing stale-source safeguards.
 
 A request allows 1–20 unique sticky notes, at most 2,000 characters each and 12,000
@@ -77,3 +77,26 @@ board authorization is also covered separately by route tests.
 Official references:
 - https://developers.openai.com/api/docs/guides/structured-outputs
 - https://developers.openai.com/api/docs/models/gpt-5.4-mini
+
+
+## Conversational Assistant — December 4, 2026
+
+Assistant now defaults to **Chat**. Users can ask general questions without choosing an operation or selecting notes, continue the conversation, start a new chat, stop an in-flight reply, and copy responses. Enter sends; Shift+Enter adds a line. The existing three operations and local provider choices remain under **Board tools**. The requested long OpenAI/usage blurb is removed.
+
+The conversation stays in React memory for the current board view. Switching to Design, Voting, or Board tools retains it. Reloading or leaving the board clears it. It is not written to Yjs, browser storage, or a shared chat table. Other collaborators receive only replies a user explicitly adds to the board.
+
+`POST /api/boards/[id]/ai/chat` uses the existing saved-board authentication, editor access check, origin validation, server-only API configuration, and shared quota reservation. It accepts only alternating user/assistant text roles. The model and system instructions are server-controlled. The route checks a 160,000-byte body limit, at most 25 messages and 32,000 transcript characters; individual user messages are limited to 4,000 characters. The client sends up to 12 recent complete exchanges, removing oldest complete exchanges when needed to fit the character budget. Visible conversation text is replayed; provider reasoning state is not persisted or replayed.
+
+Optional note IDs are resolved from the authorized saved board. No client-supplied note text, foreign note, deleted note, or non-note object becomes trusted context. Selection limits remain 20 notes, 2,000 characters per note, and 12,000 characters combined. Notes are identified as untrusted reference material in the prompt. Chat works without note context.
+
+Chat uses the existing configured model and Responses API with `store:false`, no tools, no automatic retries, an 80-second timeout, and at most 2,400 output tokens. Replies must be complete, nonempty text of at most 10,000 characters. It can explain, brainstorm, draft, and help plan; it has no browsing, file-access, or autonomous board-editing tools. The interface safely renders a Markdown subset without interpreting provider HTML.
+
+**Add to board** is an explicit, separate action. The reply becomes a new standalone text object through the existing Effect validation, editing/lock rules, live collaboration, undo, and binary Yjs persistence pipeline. Existing objects are not rewritten. The viewport moves to the added object. Reading, chatting, copying, selecting context, and switching tabs do not edit shared board content.
+
+The same per-user/global usage counters cover chat and Board tools. Removing their explanatory paragraph did not disable budget controls, require a new key, change model, or introduce subscription authentication. No schema migration or additional package is needed.
+
+Verification: a live API test sent two short synthetic messages and confirmed the follow-up recalled the pretend project name. No user board data was used. Chromium checks cover the default Chat view, multiline entry, Enter, Markdown, optional context IDs, three-message follow-up history, retaining chat across tabs, explicit insertion, rate-limit feedback, restoring the draft after Stop, and New chat. Route/provider tests cover private access, viewer denial, cross-site rejection, body/message limits, canonical notes, quota failures before inference, output limits, and sanitized errors. The temporary test route and live-test file were removed before building. No new test accounts were created.
+
+Implementation follows the [official OpenAI conversation-state guide](https://developers.openai.com/api/docs/guides/conversation-state). This is a text conversation inside CoCanvas; ChatGPT's separate product features such as web browsing, file uploads, and persistent account-wide chat history are not enabled by this change.
+
+Final local checks: all **297 tests across 42 files** passed, followed by focused inspector/panel regression checks after lazy mounting was added. TypeScript and the final production build passed. Desktop browser checks passed for the complete chat flow; mobile checks confirmed the composer and Send control are reachable. Assistant-mode tabs support arrow keys, Home, and End. No deployment, commit, or push was performed for this change.

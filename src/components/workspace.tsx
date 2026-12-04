@@ -34,7 +34,7 @@ import NoteComments, { useNoteComments } from "./note-comments";
 import BoardAIPanel from "./board-ai-panel";
 import { stickers, stickerAsset } from "../lib/board/stickers";
 import { accountInitial } from "../lib/foundation/identity";
-import { insertAIResult } from "../lib/ai/insertion";
+import { insertAIResult, insertChatReply } from "../lib/ai/insertion";
 import type { AIOperation } from "../lib/ai/evaluation";
 import type { SubmittedNote } from "../lib/ai/categorization";
 import type { LiveBoard } from "../lib/collaboration/use-shared-board";
@@ -84,6 +84,8 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
   const [future, setFuture] = useState<BoardDocument[]>([]);
   const [status, setStatus] = useState(identity ? "" : "Saved on this device");
   const [panel, setPanel] = useState<"properties" | "ai" | "voting">("properties");
+  const [assistantOpened,setAssistantOpened]=useState(false);
+  useEffect(()=>{if(panel==="ai")setAssistantOpened(true);},[panel]);
   const [commentNoteId, setCommentNoteId] = useState<string | null>(null);
   const [dialog, setDialog] = useState(false);
   const [search, setSearch] = useState("");
@@ -166,6 +168,23 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
     });
   }
 
+  function addChatReply(text: string): Effect.Effect<void, Error> {
+    return Effect.gen(function* () {
+      if (readOnly) return yield* Effect.fail(new Error("Board editing is paused. Reconnect or check your access."));
+      const next = yield* insertChatReply(board, text);
+      yield* assertBoardRules(board, next);
+      if (live) {
+        live.capture();
+        const updated = yield* live.edit(board, next);
+        live.capture(); setBoard(updated);
+      } else {
+        setPast(items => [...items.slice(-49), board]); setFuture([]); setBoard(next);
+      }
+      const added = next.objects.at(-1)!;
+      setSelectedIds([added.id]);
+      setPan({x:80-added.x*zoom,y:90-added.y*zoom});
+    });
+  }
   function update(patch: Record<string, unknown>) {
     if (!object) return;
     run(patchObject(board, object.id, patch), commit);
@@ -495,17 +514,11 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
       <CanvasMinimap board={board} viewport={viewport} host={area} onNavigate={setViewport} />
       {identity && commentNote && <CommentPopover note={commentNote} pan={pan} zoom={zoom} onClose={() => setCommentNoteId(null)}><NoteComments key={commentNote.id} noteId={commentNote.id} model={comments} /></CommentPopover>}
     </section>
-    <aside className="inspector"><AppearanceControls model={appearanceModel} /><div className="panel-tabs"><button className={panel === "properties" ? "active" : ""} onClick={() => setPanel("properties")}>Design</button><button className={panel === "ai" ? "active" : ""} onClick={() => setPanel("ai")}>✦ Assistant</button><button className={panel==="voting"?"active":""} onClick={()=>setPanel("voting")}>Voting</button></div>
-      {readOnly && <p className="panel-content">{live && !live.connected ? "Editing is paused while the board sync service reconnects. For local development, run npm run dev to start both services." : "This board is view-only. You can still manage your ChatGPT connection in Assistant."}</p>}
+    <aside className="inspector" data-panel={panel}><AppearanceControls model={appearanceModel} /><div className="panel-tabs"><button className={panel === "properties" ? "active" : ""} onClick={() => setPanel("properties")}>Design</button><button className={panel === "ai" ? "active" : ""} onClick={() => setPanel("ai")}>✦ Assistant</button><button className={panel==="voting"?"active":""} onClick={()=>setPanel("voting")}>Voting</button></div>
+      {readOnly && <p className="panel-content">{live && !live.connected ? "Editing is paused while the board sync service reconnects. For local development, run npm run dev to start both services." : "This board is view-only."}</p>}
       {panel==="properties"&&selectedIds.length>0&&<section className="group-controls" aria-label="Grouping and locks"><p>{selectionGrouped?"Group selected. Ungroup to resize or rotate members.":`${selectedIds.length} selected`}{selectionLocked?" · Locked":""}</p><div><button className="button" disabled={readOnly||selectionLocked||selectedIds.length<2} onClick={()=>run(groupObjects(board,selectedIds),next=>commit(next,()=>setStatus("Objects grouped"),true))}>Group</button><button className="button" disabled={readOnly||selectionLocked||!selectionGrouped} onClick={()=>run(ungroupObjects(board,selectedIds),next=>commit(next,()=>setStatus("Objects ungrouped"),true))}>Ungroup</button><button className="button" disabled={readOnly} onClick={()=>run(lockObjects(board,selectedIds,!selectionLocked),next=>commit(next,()=>setStatus(selectionLocked?"Objects unlocked":"Objects locked"),true))}>{selectionLocked?"Unlock":"Lock"}</button></div><small>Any editor can unlock. Copying creates an unlocked copy.</small></section>}
-      {panel === "voting" ? identity ? <BoardVoting model={votingModel} board={board}/> : <div className="panel-content"><h2>Dot voting</h2><p>Open a saved board to vote.</p></div> : panel === "ai" ? (
-          <BoardAIPanel
-              board={board}
-              savedBoardId={identity?.id}
-              onConfirmResult={confirmAIResult}
-              editingDisabled={readOnly}
-          />
-      ) : <fieldset className="readonly-fields" disabled={readOnly||selectionLocked}>{selectedIds.length > 1 ? <div className="panel-content"><h2>{selectedIds.length} objects selected</h2><p>Drag a selected object to move the selection together.</p><button className="button danger" onClick={remove}>Delete selected objects</button></div> : object ? <div className="panel-content"><span className="eyebrow">SELECTED OBJECT</span><h2>{object.type === "sticky-note" ? "Sticky note" : object.type === "text" ? "Text" : object.type === "shape" ? "Shape" : object.type === "sticker" ? "Sticker" : "Connector"}</h2>
+      <div className="assistant-container" hidden={panel!=="ai"}>{assistantOpened&&<BoardAIPanel board={board} savedBoardId={identity?.id} onConfirmResult={confirmAIResult} onAddReply={addChatReply} editingDisabled={readOnly}/>}</div>
+      {panel === "voting" ? identity ? <BoardVoting model={votingModel} board={board}/> : <div className="panel-content"><h2>Dot voting</h2><p>Open a saved board to vote.</p></div> : panel === "ai" ? null : <fieldset className="readonly-fields" disabled={readOnly||selectionLocked}>{selectedIds.length > 1 ? <div className="panel-content"><h2>{selectedIds.length} objects selected</h2><p>Drag a selected object to move the selection together.</p><button className="button danger" onClick={remove}>Delete selected objects</button></div> : object ? <div className="panel-content"><span className="eyebrow">SELECTED OBJECT</span><h2>{object.type === "sticky-note" ? "Sticky note" : object.type === "text" ? "Text" : object.type === "shape" ? "Shape" : object.type === "sticker" ? "Sticker" : "Connector"}</h2>
         {(object.type === "sticky-note" || object.type === "text" || object.type === "shape") && <label className="field">Content<textarea onSelect={event=>{const input=event.currentTarget;setTextRange({id:object.id,start:input.selectionStart,end:input.selectionEnd,source:input.value});}} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur(); } }} aria-label="Object content" title="Saved automatically. Enter to finish editing; Shift+Enter for a new line." value={object.type === "text" ? object.content : object.text} onChange={(event) => update({ [object.type === "text" ? "content" : "text"]: event.target.value })} /></label>}
         {(object.type === "sticky-note" || object.type === "text" || object.type === "shape") && <div className="highlight-controls"><p>Select text in Content using your mouse or Shift+Arrow, then choose a highlight. Up to 12 ranges per object.</p><div role="group" aria-label="Text highlighting">{[...highlightColors,null].map((color,i)=><button key={color??"remove"} type="button" className="button" aria-label={color?`Highlight ${["yellow","green","blue","pink"][i]}`:"Remove highlighting"} style={color?{background:color,color:"#17251f"}:undefined} onPointerDown={event=>event.preventDefault()} onClick={()=>{
           const text=object.type==="text"?object.content:object.text;
