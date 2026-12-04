@@ -41,3 +41,13 @@ A 1.9-second measurement with two signed-in users sampled 109 display frames and
 - Test sessions were signed out, the two temporary accounts and their test boards were deleted, and the database reported zero remaining test accounts/boards. Private generated credentials were deleted. Temporary browser-test routes were removed before the production build.
 
 No new dependencies were installed. No Git commit, push, or production redeployment was performed.
+
+## Ink and shape-text follow-up — December 4, 2026
+
+The owner's follow-up clarified that shapes are note-like objects and should have the same direct text editing and context toolbar. All six shape types now support double-click/Edit text, Enter/Shift+Enter, font size, bold, alignment, ink, and selection highlighting. Shape editors use the same inset text boxes as their labels; while typing, the shape's selection hit surface is removed so it cannot intercept the textarea. The editor receives pointer input inside the shape. Locked, grouped-selection, and viewer restrictions remain in place.
+
+Chosen ink was previously passed through the automatic contrast helper, which could replace it with black or white. Sticky-note and shape text now honor the exact saved ink, in both the textarea and displayed label, including highlighted ranges. Automatic contrast remains the fallback for old sticky notes with no chosen ink. The color picker shows the actual displayed ink. Explicit low-contrast colors are honored as chosen.
+
+Shapes gain optional fontWeight/textAlign fields without changing schema version 1. Existing Yjs object properties, validation, undo, and binary persistence carry the styles; no migration or package is required. The shared label/editor geometry and ink helpers are in src/lib/board/note-text.ts.
+
+Verification: **305 tests across 43 files** passed. New checks cover exact ink, legacy automatic contrast, each shape's inset text bounds, styles, and binary round-trip. Chromium verified notes and all six shapes, actual textarea clicks, Enter/newlines, font/bold/alignment, highlighted ink, saved styles, and lock/unlock behavior. The temporary test route was removed before building. The final TypeScript check and production build passed. No deployment, commit, or push was performed for this follow-up.

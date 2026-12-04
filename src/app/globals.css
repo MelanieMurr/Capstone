@@ -184,3 +184,6 @@
 .ai-chat-context fieldset { max-height:140px; }
 .ai-chat-composer { background:var(--surface); }
 @media(max-width:600px){.workspace:has(.inspector[data-panel=ai]) { grid-template-rows:64px minmax(200px,1fr) 560px 30px; height:auto; min-height:100dvh; }.ai-chat-context fieldset { max-height:100px; }}
+/* A shape's text editor receives input instead of its selection hit surface. */
+.inline-note-input { pointer-events:auto; }
+.board-text.shape-label>span { width:100%; }

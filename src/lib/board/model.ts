@@ -41,6 +41,8 @@ export const shapeSchema = z.strictObject({
   ...base,
   type: z.literal("shape"),
   shapeType: z.enum(shapeTypes).default("rectangle"),
+  fontWeight: z.enum(["normal", "bold"]).optional(),
+  textAlign: z.enum(["left", "center", "right"]).optional(),
   text: z.string().max(10_000).default(""),
   highlights: highlightsSchema.optional(),
   fontSize: finite.min(8).max(256).default(20),
