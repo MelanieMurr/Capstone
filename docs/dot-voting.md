@@ -2,7 +2,8 @@
 
 Implemented December 2, 2026, using existing React/Next.js, Effect, Zod and
 Supabase dependencies. The additive migration is applied to the hosted database;
-the application has not been redeployed. No existing board content was modified.
+the application was deployed December 3 to https://cocanvas-chi.vercel.app.
+No existing board content was modified by deployment.
 
 ## Use
 

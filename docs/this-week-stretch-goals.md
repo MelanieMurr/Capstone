@@ -1,8 +1,8 @@
 # This Week stretch goals — November 30, 2026
 
 Implemented all four tickets using existing React/Next.js, Effect, Zod, Konva,
-Supabase and Yjs dependencies. No new package was installed. These changes have
-not been redeployed. The additive personal-appearance migration is applied to the
+Supabase and Yjs dependencies. No new package was installed. These changes were
+deployed December 3 to https://cocanvas-chi.vercel.app. The additive personal-appearance migration is applied to the
 existing Supabase project.
 
 ## Personal appearance

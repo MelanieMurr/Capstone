@@ -18,6 +18,11 @@ describe("shared board", () => {
     const doc = seeded(); expect(run(readBoard(doc, boardId))).toEqual(board());
     expect(doc.getMap("objects").get(noteId)).toBeInstanceOf(Y.Map); doc.destroy();
   });
+  it("restores legacy note styling when a checkpoint removes optional formatting", () => {
+    const original=board(),styled=run(patchObject(original,noteId,{fontSize:32,textColor:"#123456",fontWeight:"bold",textAlign:"center"}));
+    const doc=new Y.Doc();run(writeBoard(doc,styled,"style"));expect(run(readBoard(doc,boardId)).objects[0]).toMatchObject({fontWeight:"bold",fontSize:32});
+    run(writeBoard(doc,original,"restore"));expect(run(readBoard(doc,boardId))).toEqual(original);doc.destroy();
+  });
   it("sends only fields the user actually changed", () => {
     const before = board(); const next = run(patchObject(before, noteId, { x: 180 }));
     expect(run(changesBetween(before, next))).toEqual([{ kind: "patch", id: noteId, patch: { x: 180 } }]);

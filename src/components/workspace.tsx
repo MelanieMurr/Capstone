@@ -20,8 +20,12 @@ import { panTo, wheelViewport, zoomAt } from "../lib/board/viewport";
 import type { Point } from "../lib/board/viewport";
 import { deleteSelection, encodeSelection, isCanvasClipboard, moveSelection, pasteSelection, selectInRect } from "../lib/board/interaction";
 import { assertBoardRules,expandGroups,groupObjects,ungroupObjects,lockObjects,isLocked } from "../lib/board/groups";
+import CollaboratorCursor from "./collaborator-cursor";
+import ObjectGeometry from "./object-geometry";
 import BoardVoting, { useVoting } from "./board-voting";
 import ObjectText from "./object-text";
+import { NoteInput, NoteToolbar } from "./note-editor";
+import ObjectSurface from "./object-surface";
 import { changeHighlight } from "../lib/board/highlights";
 import { highlightColors } from "../lib/board/highlight-model";
 import CanvasMinimap from "./canvas-minimap";
@@ -83,6 +87,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
   const [commentNoteId, setCommentNoteId] = useState<string | null>(null);
   const [dialog, setDialog] = useState(false);
   const [search, setSearch] = useState("");
+  const [editingNote,setEditingNote] = useState<string|null>(null);
   const [textRange,setTextRange] = useState<{id:string;start:number;end:number;source:string}|null>(null);
   const [shapeType,setShapeType] = useState<ShapeType>("rectangle");
   const [stickerId, setStickerId] = useState("celebrate");
@@ -93,6 +98,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
   const clipboard = useRef<string | null>(null);
   const pasteLatest = useRef<(text: string) => void>(() => {});
   const object = board.objects.find((item) => item.id === selected);
+  useEffect(()=>{setEditingNote(null);},[selected,tool,readOnly,selectionLocked]);
   const commentNote = board.objects.find((item) => item.id === commentNoteId && item.type === "sticky-note");
   const votingModel=useVoting(identity?.id);
   const comments = useNoteComments(identity?.id, commentNote?.id);
@@ -441,15 +447,10 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
       <div className="sidebar-bottom"><div className="tip-icon">✦</div><strong>A little room for possibility</strong><p>Start with a thought.<br />Make something of it.</p><button className="text-button" onClick={() => setPanel("ai")}>Explore your ideas <span>→</span></button></div>
       <div className="sidebar-footer"><span className="avatar tiny" title={accountName}>{avatar}</span><div>My workspace<small>{identity ? live && !live.connected ? "Connecting to board" : readOnly ? "View-only access" : "Cloud saved" : "Local mode"}</small></div></div>
     </aside>
-    <section className="canvas-area" ref={area} aria-label="Board canvas" tabIndex={0} onPointerDown={(event) => down(event)} onPointerMove={move} onPointerLeave={() => live?.cursor(null)} onPointerUp={up} onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture} style={{ backgroundColor: appearanceModel.value.background ?? "var(--canvas-bg)", backgroundImage: `radial-gradient(${readableColor("#cdd6cc",appearanceModel.background,1.5)}55 .8px,transparent .8px)`, cursor: tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair" }}>
+    <section className="canvas-area" ref={area} aria-label="Board canvas" tabIndex={0} onPointerDown={(event) => down(event)} onPointerMove={move} onPointerLeave={() => live?.cursor(null)} onPointerUp={up} onPointerCancel={cancelGesture} onLostPointerCapture={cancelGesture} style={{ backgroundPosition: `${pan.x}px ${pan.y}px`, backgroundSize: `${22*zoom}px ${22*zoom}px`, backgroundColor: appearanceModel.value.background ?? "var(--canvas-bg)", backgroundImage: `radial-gradient(${readableColor("#cdd6cc",appearanceModel.background,1.5)}55 .8px,transparent .8px)`, cursor: tool === "hand" ? "grab" : tool === "select" ? "default" : "crosshair" }}>
       <div className="canvas-breadcrumb">WORKSPACE <span>/</span> <strong>{identity?.title ?? "First things first"}</strong></div>
       <BoardCanvas board={board} pan={pan} zoom={zoom} selected={selectedIds} onError={setStatus} background={appearanceModel.background} />
-      {live && <div className="collaborator-cursors" aria-label="Collaborator cursors">{live.collaborators.filter((person) => person.cursor).map((person) => <div key={person.id}
-        className="collaborator-cursor" data-testid="collaborator-cursor" data-peer-id={person.id} aria-label={`${person.name}'s cursor`}
-        style={{ left: pan.x + person.cursor!.x * zoom, top: pan.y + person.cursor!.y * zoom, color: person.color }}>
-        <svg width="18" height="22" viewBox="0 0 18 22" aria-hidden="true"><path d="M1 1L16 13L9 14L6 21Z" fill="currentColor" stroke="white" strokeWidth="1.5" /></svg>
-        <span style={{ background: person.color,color:readableColor("#ffffff",person.color) }}>{person.name}</span>
-      </div>)}</div>}
+      {live && <div className="collaborator-cursors" aria-label="Collaborator cursors">{live.collaborators.filter(person=>person.cursor).map(person=><CollaboratorCursor key={person.id} person={person} pan={pan} zoom={zoom}/>)}</div>}
       <div className="canvas-world" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
         <svg className="connections" width="1" height="1" overflow="visible" aria-label="Board connectors">{board.objects.filter((item) => item.type === "connector").map((item) => {
           const start = resolveEndpoint(item.start, board.objects), end = resolveEndpoint(item.end, board.objects); if (!start || !end) return null;
@@ -458,9 +459,10 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
             <path d={`M${start.x},${start.y} L${end.x},${end.y}`} stroke="transparent" strokeWidth={Math.max(item.strokeWidth, 16 / zoom)} pointerEvents="stroke" />
           </g>;
         })}</svg>
-        {[...board.objects].sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id)).filter((item) => item.type !== "connector").map((item) => <div key={item.id} role="button" tabIndex={0} data-object-id={item.id} data-group-id={item.groupId??undefined} data-locked={isLocked(board,item)} aria-label={`${objectLabel(item)}${item.groupId?", grouped":""}${isLocked(board,item)?", locked":""}`} aria-pressed={selectedSet.has(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (event.shiftKey && tool === "select") toggleSelection(item.id); else choose(item); } }} onPointerDown={(event) => down(event, item)} className={`canvas-object ${item.type} ${selectedSet.has(item.id) || connectFrom === item.id ? "selected" : ""}`} style={{ left: item.x, top: item.y, width: item.width, height: item.height, transform: `rotate(${item.rotation}deg)`, zIndex: item.zIndex + 1, background: item.type === "sticky-note" ? item.backgroundColor : item.type === "shape" ? item.fill : "transparent", color: item.type === "text" ? item.textColor : undefined, fontSize: item.type === "text" ? item.fontSize : undefined, border: item.type === "shape" ? `${item.borderWidth}px solid ${item.borderColor}` : undefined, borderRadius: item.type === "shape" && item.shapeType === "ellipse" ? "50%" : undefined }}>
+        {[...board.objects].sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id)).filter((item) => item.type !== "connector").map((item) => <div key={item.id} role="button" tabIndex={0} data-object-id={item.id} data-group-id={item.groupId??undefined} data-locked={isLocked(board,item)} aria-label={`${objectLabel(item)}${item.groupId?", grouped":""}${isLocked(board,item)?", locked":""}`} aria-pressed={selectedSet.has(item.id)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (event.shiftKey && tool === "select") toggleSelection(item.id); else choose(item); } }} onDoubleClick={()=>{if(item.type==="sticky-note"&&!readOnly&&!isLocked(board,item)&&!item.groupId&&tool==="select"){setSelected(item.id);setEditingNote(item.id);}}} onPointerDown={(event) => down(event, item)} className={`canvas-object ${item.type} ${selectedSet.has(item.id) || connectFrom === item.id ? "selected" : ""}`} style={{ left: item.x, top: item.y, width: item.width, height: item.height, transform: `rotate(${item.rotation}deg)`, zIndex: item.zIndex + 1, background: item.type === "sticky-note" ? item.backgroundColor : item.type === "shape" ? item.fill : "transparent", color: item.type === "text" ? item.textColor : undefined, fontSize: item.type === "text" ? item.fontSize : undefined, border: item.type === "shape" ? `${item.borderWidth}px solid ${item.borderColor}` : undefined, borderRadius: item.type === "shape" && item.shapeType === "ellipse" ? "50%" : undefined }}>
           {(item.groupId||isLocked(board,item))&&<span className="group-lock-badge" aria-hidden="true">{isLocked(board,item)?"🔒 Locked": "Grouped"}</span>}
-          <ObjectText object={item} background={appearanceModel.background} autoText={appearanceModel.value.theme==="system"&&appearanceModel.value.background===null} />
+          <ObjectSurface object={item} />
+          {item.type==="sticky-note"&&editingNote===item.id&&selected===item.id&&!readOnly&&!isLocked(board,item)?<NoteInput key={item.id} note={item} onChange={text=>update({text})} onRange={(start,end,source)=>setTextRange({id:item.id,start,end,source})} onFinish={()=>setEditingNote(null)}/>:<ObjectText object={item} background={appearanceModel.background} autoText={appearanceModel.value.theme==="system"&&appearanceModel.value.background===null} />}
           {item.type === "shape" && <span className="shape-hit" style={{clipPath:shapeClip(item)}} />}
           {identity && item.type==="sticky-note" && votingModel.status?.eligibleIds.includes(item.id) && votingModel.status.state!=="idle" && <button className="note-vote-badge" aria-label={`${votingModel.status.ownVotes.includes(item.id)?"Withdraw vote from":"Vote for"} ${item.text.slice(0,40)||"Untitled note"}; ${votingModel.status.totals[item.id]??0} votes`} aria-pressed={votingModel.status.ownVotes.includes(item.id)} disabled={votingModel.busy||!votingModel.status.canVote||(!votingModel.status.ownVotes.includes(item.id)&&votingModel.status.ownVotes.length>=votingModel.status.allowance)} onPointerDown={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();void votingModel.act({action:"vote",roundId:votingModel.status!.roundId,objectId:item.id,selected:!votingModel.status!.ownVotes.includes(item.id)});}}>● {votingModel.status.totals[item.id]??0}</button>}
           {identity && item.type === "sticky-note" && <button className="note-comment-badge" aria-label={`Comments on this note (${comments.counts[item.id] ?? 0})`} aria-expanded={commentNoteId === item.id} aria-haspopup="dialog" onPointerDown={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); setSelected(item.id); setTool("select"); setCommentNoteId((current) => current === item.id ? null : item.id); }}>💬 {comments.counts[item.id] ?? 0}</button>}
@@ -470,6 +472,10 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
           }} />)}
         </div>)}
       </div>
+      {object?.type==="sticky-note"&&!readOnly&&!selectionLocked&&!object.groupId&&tool==="select"&&<NoteToolbar key={object.id} note={object} pan={pan} zoom={zoom} onEdit={()=>setEditingNote(object.id)} onChange={update} onHighlight={color=>{
+        if(!textRange||textRange.id!==object.id||textRange.source!==object.text){setStatus("Select text inside the note first.");return;}
+        run(changeHighlight(board,object.id,textRange.start,textRange.end,color),next=>commit(next,()=>setEditingNote(null),true));
+      }}/>}
       {marquee && <div className="canvas-marquee" aria-hidden="true" style={{ left: Math.min(marquee.start.x, marquee.end.x), top: Math.min(marquee.start.y, marquee.end.y), width: Math.abs(marquee.start.x - marquee.end.x), height: Math.abs(marquee.start.y - marquee.end.y) }} />}
       <div className="canvas-hint">{tool === "connector" ? "Click two objects to connect them" : tool === "hand" ? "Drag anywhere to explore your board" : tool === "select" ? "Drag empty space to select objects" : "Click anywhere to add your idea"}</div>
       <div className="toolbar" onPointerDown={(event) => event.stopPropagation()}>{tools.map((entry) => <button key={entry.id} className={tool === entry.id ? "tool active" : "tool"} disabled={readOnly && entry.id !== "select" && entry.id !== "hand"} aria-label={entry.name} aria-pressed={tool === entry.id} title={`${entry.name} (${entry.key})`} onClick={() => { cancelGesture(); setTool(entry.id); setConnectFrom(null); }}><span>{entry.icon}</span><small>{entry.key}</small></button>)}<span className="toolbar-divider" /><button className="tool" aria-label="Undo" disabled={readOnly || (live ? !live.canUndo : !past.length)} onClick={undo}>↶</button><button className="tool" aria-label="Redo" disabled={readOnly || (live ? !live.canRedo : !future.length)} onClick={redo}>↷</button></div>
@@ -507,7 +513,7 @@ export default function Workspace({ initialDocument, identity, onDocumentChange,
           run(changeHighlight(board,object.id,textRange.start,textRange.end,color),next=>commit(next,undefined,true));
         }}>{color?"▰":"Clear"}</button>)}</div></div>}
         {object.type === "sticker" && <p>{stickerAsset(object.assetId).label}</p>}
-        {object.type !== "connector" && <div className="field-grid">{(["x", "y", "width", "height", "rotation", "zIndex"] as const).map((key) => <label className="field" key={key}>{key}<input type="number" aria-label={key} value={object[key]} onChange={(event) => { if (event.target.value !== "") update({ [key]: Number(event.target.value) }); }} /></label>)}</div>}
+        <ObjectGeometry object={object} onChange={update} onError={setStatus} />
         {(object.type === "sticky-note" || object.type === "shape") && <><label className="field">{object.type === "sticky-note" ? "Note color" : "Fill"}</label><div className="swatches">{colors.map((color) => <button key={color} aria-label={`Set color ${color}`} className={(object.type === "sticky-note" ? object.backgroundColor : object.fill) === color ? "picked" : ""} style={{ background: color }} onClick={() => update({ [object.type === "sticky-note" ? "backgroundColor" : "fill"]: color })} />)}</div></>}
         {object.type === "shape" && <><label className="field">Shape type<select aria-label="Shape type" value={object.shapeType} onChange={(event) => update({ shapeType: event.target.value })}>{shapeTypes.map(t=><option key={t} value={t}>{shapeNames[t]}</option>)}</select></label><label className="field">Border width<input aria-label="Border width" type="number" min={0} max={32} value={object.borderWidth} onChange={(event) => update({ borderWidth: Number(event.target.value) })} /></label><label className="field">Border color<input type="color" value={object.borderColor} onChange={(event) => update({ borderColor: event.target.value })} /></label></>}
         {(object.type === "text" || object.type === "shape") && <><label className="field">Font size<input aria-label="Font size" type="number" value={object.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} /></label><label className="field">Text color<input type="color" value={object.textColor} onChange={(event) => update({ textColor: event.target.value })} /></label></>}

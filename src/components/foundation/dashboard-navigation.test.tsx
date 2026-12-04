@@ -32,7 +32,7 @@ describe("new-board navigation", () => {
     const fetch = vi.fn().mockResolvedValue(Response.json(created)); vi.stubGlobal("fetch", fetch);
     submit(); await vi.waitFor(() => expect(state.push).toHaveBeenCalledWith(`/boards/${id}`));
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch.mock.calls[0]![1]).toMatchObject({ method: "POST", body: JSON.stringify({ title: state.title }) });
+    expect(fetch.mock.calls[0]![1]).toMatchObject({ method: "POST", body: JSON.stringify({ title: state.title, template:"blank" }) });
   });
   it.each([Response.json({ error: "Unable to create board" }, { status: 503 }), Response.json({ id: "invalid" })])("stays on the dashboard when creation fails or returns an invalid identity", async (response) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response)); submit();

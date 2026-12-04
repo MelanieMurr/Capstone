@@ -21,6 +21,10 @@ const base = {
 export const stickyNoteSchema = z.strictObject({
   ...base,
   type: z.literal("sticky-note"),
+  fontSize: finite.min(8).max(256).optional(),
+  textColor: color.optional(),
+  fontWeight: z.enum(["normal", "bold"]).optional(),
+  textAlign: z.enum(["left", "center", "right"]).optional(),
   text: z.string().max(10_000).default(""),
   highlights: highlightsSchema.optional(),
   backgroundColor: color.default("#fff59d"),

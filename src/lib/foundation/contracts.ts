@@ -5,6 +5,7 @@ export const signupSchema = z.strictObject({ email: emailSchema, password: z.str
 export const titleSchema = z.string().trim().min(1).max(120);
 export const accessInputSchema = z.strictObject({ email: emailSchema, permission: z.enum(["viewer", "editor"]) });
 export const boardInputSchema = z.strictObject({ title: titleSchema });
+export const createBoardInputSchema = boardInputSchema.extend({template: z.enum(["blank","mindmap","retrospective","planner"]).default("blank")});
 export const idSchema = z.uuid();
 export const boardRowSchema = z.object({ id: z.uuid(), owner_id: z.uuid(), title: titleSchema, created_at: z.string(), updated_at: z.string() });
 export type BoardRow = z.infer<typeof boardRowSchema>;

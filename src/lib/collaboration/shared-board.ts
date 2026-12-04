@@ -101,7 +101,7 @@ export const writeBoard = (doc: Y.Doc, next: BoardDocument, origin: unknown) => 
     for (const object of next.objects) {
       let map = objects.get(object.id);
       if (!map) { map = new Y.Map<unknown>(); objects.set(object.id, map); }
-      for(const key of ["groupId","locked"])if(!(key in object)&&map.has(key))map.delete(key);
+      for(const key of ["groupId","locked","fontSize","textColor","fontWeight","textAlign"])if(!(key in object)&&map.has(key))map.delete(key);
       const highlights="highlights" in object?object.highlights??[]:[];
       const keys=new Set(highlights.map(h=>`highlight:${h.id}`));
       for(const key of map.keys())if(key.startsWith("highlight:")&&!keys.has(key))map.delete(key);

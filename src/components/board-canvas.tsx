@@ -1,15 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Effect } from "effect";
-import { Arrow, Ellipse, Line, Group, Layer, Rect, Stage, Text } from "react-konva";
-import { polygon } from "../lib/board/shapes";
-import { stickerAsset } from "../lib/board/stickers";
+import { Arrow, Group, Layer, Stage } from "react-konva";
 import { readableColor } from "../lib/appearance/model";
 import { resolveEndpoint } from "../lib/board/model";
 import type { BoardDocument } from "../lib/board/model";
 
-// Konva draws the board. Transparent DOM controls above it provide keyboard,
-// screen-reader and pointer interactions without creating a second object model.
+// Konva draws connectors below the world. Each DOM object owns both its surface
+// and its text so another object can never separate the two in the z-order.
 export default function BoardCanvas({ board, pan, zoom, selected, onError, background = "#f8faf6" }: {
   background?:string;
   board: BoardDocument; pan: { x: number; y: number }; zoom: number;
@@ -17,18 +15,13 @@ export default function BoardCanvas({ board, pan, zoom, selected, onError, backg
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 1, height: 1 });
-  const [fontReady, setFontReady] = useState(false);
   useEffect(() => {
     let observer: ResizeObserver | undefined;
     Effect.runSync(Effect.match(Effect.try({ try: () => {
       observer = new ResizeObserver(([entry]) => { if (entry) setSize({ width: Math.max(1, entry.contentRect.width), height: Math.max(1, entry.contentRect.height) }); });
       if (host.current) observer.observe(host.current);
     }, catch: () => new Error("Could not measure the canvas.") }), { onSuccess: () => {}, onFailure: (error) => onError(error.message) }));
-    let active = true;
-    void Effect.runPromise(Effect.match(Effect.tryPromise({ try: () => document.fonts.ready, catch: () => new Error("The canvas font could not be loaded.") }), {
-      onSuccess: () => { if (active) setFontReady(true); }, onFailure: (error) => { if (active) onError(error.message); },
-    }));
-    return () => { active = false; observer?.disconnect(); };
+    return () => { observer?.disconnect(); };
   }, [onError]);
   const selectedIds = new Set(selected);
   return <div ref={host} className="konva-surface" aria-hidden="true" data-testid="board-renderer" data-renderer="react-konva">
@@ -38,16 +31,7 @@ export default function BoardCanvas({ board, pan, zoom, selected, onError, backg
           const start = resolveEndpoint(item.start, board.objects), end = resolveEndpoint(item.end, board.objects);
           return start && end ? <Arrow key={item.id} points={[start.x, start.y, end.x, end.y]} fill={readableColor(item.strokeColor,background,3)} stroke={selectedIds.has(item.id) ? readableColor("#277d67",background,3) : readableColor(item.strokeColor,background,3)} strokeWidth={item.strokeWidth} pointerLength={8} pointerWidth={8} pointerAtBeginning={item.arrowStyle === "both"} pointerAtEnding={item.arrowStyle !== "none"} /> : null;
         })}
-        {[...board.objects].sort((a, b) => a.zIndex - b.zIndex || a.id.localeCompare(b.id)).filter((item) => item.type !== "connector").map((item) => <Group key={`${item.id}-${fontReady}`} x={item.x} y={item.y} rotation={item.rotation}>
-          {item.type === "sticker" ? <Text text={stickerAsset(item.assetId).glyph} width={item.width} height={item.height} fontSize={Math.min(item.width, item.height) * 0.72} align="center" verticalAlign="middle" fontFamily="Apple Color Emoji, Segoe UI Emoji, sans-serif" /> : item.type === "sticky-note" ? <>
-            <Rect width={item.width} height={item.height} fill={item.backgroundColor} cornerRadius={2} shadowColor="#445d36" shadowBlur={8} shadowOffsetY={5} shadowOpacity={0.08} />
-            <Rect x={item.width / 2 - 15} y={10} width={30} height={5} fill="#ffffff55" cornerRadius={3} />
 
-          </> : item.type === "text" ? null : polygon(item.shapeType) ? <Line points={polygon(item.shapeType)!.flatMap(([x,y])=>[x*item.width,y*item.height])} closed fill={item.fill} stroke={item.borderColor} strokeWidth={item.borderWidth} /> : item.shapeType === "ellipse" || item.shapeType === "circle" ?
-            <Ellipse x={item.width / 2} y={item.height / 2} radiusX={Math.max(0.5, ((item.shapeType === "circle" ? Math.min(item.width,item.height) : item.width) - item.borderWidth) / 2)} radiusY={Math.max(0.5, ((item.shapeType === "circle" ? Math.min(item.width,item.height) : item.height) - item.borderWidth) / 2)} fill={item.fill} stroke={item.borderColor} strokeWidth={item.borderWidth} /> :
-            <Rect x={item.borderWidth / 2} y={item.borderWidth / 2} width={Math.max(1, item.width - item.borderWidth)} height={Math.max(1, item.height - item.borderWidth)} fill={item.fill} stroke={item.borderColor} strokeWidth={item.borderWidth} />}
-
-        </Group>)}
       </Group></Layer>
     </Stage>
   </div>;

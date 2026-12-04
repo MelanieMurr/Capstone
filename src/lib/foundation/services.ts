@@ -1,3 +1,6 @@
+import * as Y from "yjs";
+import { instantiateTemplate } from "../board/templates";
+import { createBoardInputSchema } from "./contracts";
 import { Effect } from "effect";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -47,9 +50,14 @@ export const listBoards = (client: SupabaseClient) => Effect.gen(function* () {
 export const createBoard = (client: SupabaseClient, input: unknown) => Effect.gen(function* () {
   yield* authenticated(client);
   return yield* Effect.tryPromise({ try: async () => {
-    const parsed = boardInputSchema.safeParse(input);
+    const parsed = createBoardInputSchema.safeParse(input);
     if (!parsed.success) throw new AppError("Use a board title of 1–120 characters.", 400);
-    const { data, error } = await client.rpc("create_board", { p_title: parsed.data.title });
+    const id = crypto.randomUUID();
+    const document = await Effect.runPromise(instantiateTemplate(parsed.data.template,id));
+    const doc = new Y.Doc({gc:false});
+    let stored;
+    try { await Effect.runPromise(writeBoard(doc,document,"template-seed")); stored=await Effect.runPromise(persistBoard(doc,id)); } finally {doc.destroy();}
+    const { data, error } = await client.rpc("create_board_from_template", {p_title:parsed.data.title,p_board_id:id,p_snapshot:stored.snapshot,p_yjs_state:stored.yjsState});
     if (error) throw error;
     return boardRowSchema.parse(data);
   }, catch: fail });

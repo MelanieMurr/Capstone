@@ -1,5 +1,14 @@
 # Deployment preparation
 
+December 3 redeploy: `dpl_HhMe7M1pxZdzE7NTrnNsXMfBpMzF` built successfully
+and was promoted to https://cocanvas-chi.vercel.app. This includes personal themes,
+new shapes, minimap, highlighting, dot voting, and grouping/locking. Prior source
+verification passed 265 tests and the production build. Candidate login returned
+200. Cookie-free public checks confirmed root redirects to CoCanvas sign-in,
+signup returns 200, and boards/voting/preferences APIs return 401. Existing
+deployment protection and server-side credentials were retained. This deployment
+check does not claim a fresh hosted multi-account feature test.
+
 November 30: the owner authorized API-funded public AI, superseding the earlier
 local-only AI scope below. Deployment `dpl_5mwr9g1VwwRP8EGGrbdQ8NpMUPcB` was
 promoted to https://cocanvas-chi.vercel.app with server-only OpenAI credentials,

@@ -1,7 +1,8 @@
 # Object grouping and locking
 
 Implemented December 3, 2026 with the existing stack. No packages, database
-migrations, credentials or permission grants were added. Not redeployed.
+migrations, credentials or permission grants were added. Deployed December 3 to
+https://cocanvas-chi.vercel.app; see docs/deployment.md for rollout checks.
 
 ## Interaction and policy
 
